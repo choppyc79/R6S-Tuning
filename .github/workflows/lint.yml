@@ -17,6 +17,7 @@ jobs:
       - name: Shell
         run: |
           sh -n install.sh
+          sh -n luci-app-r6s-tune/root/etc/init.d/r6s-tune
           shellcheck -s dash install.sh
       - name: JSON
         run: |

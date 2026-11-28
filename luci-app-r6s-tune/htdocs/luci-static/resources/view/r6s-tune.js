@@ -42,7 +42,7 @@ return view.extend({
 	body(data) {
 		const enabled = data[0].code === 0,
 		      status = (data[1].stdout || '').trim(),
-		      log = (data[2].stdout || '').trim().split('\n').slice(-20).join('\n');
+		      log = (data[2].stdout || '').trim().split('\n').slice(-100).join('\n');
 
 		return [
 			E('div', { 'class': 'cbi-section' }, [
@@ -59,7 +59,7 @@ return view.extend({
 			]),
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', _('Log')),
-				E('pre', {}, log || _('No r6s-tune log entries.'))
+				E('pre', { 'style': 'max-height:30em;overflow:auto' }, log || _('No r6s-tune log entries.'))
 			])
 		];
 	},
