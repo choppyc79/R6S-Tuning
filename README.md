@@ -6,23 +6,57 @@ It started as `r6s-tune` for the NanoPi R6S. From 2.0.0 nothing in it is specifi
 
 ## What it sets
 
+Everything is chosen on the Tuning tab and stored in `/etc/config/nettune`. The defaults only use the first three tabs.
+
+**Packet steering**
+
 | Setting | Default | Meaning |
 |---|---|---|
-| CPU governor | `performance` | Any governor the device offers, or leave it alone. Skipped on devices without CPU frequency scaling. |
-| RPS/XPS | Automatic | Software packet steering on every physical Ethernet port, except ports whose driver does it in hardware (RSS). Can also be forced on for every port, or off. |
-| CPU mask | all CPUs | Hex mask of the CPUs to steer to. |
-| RSS drivers | `r8125 igb igc ixgbe i40e ice atlantic` | Drivers treated as hardware RSS when a port has more than one receive queue. |
+| Receive steering (RPS/XPS) | Automatic | Software steering on every physical Ethernet port, except ports whose driver spreads the load in hardware (RSS). Can be forced on for every port, or off. |
+| Receive CPUs (RPS) | all CPUs | All CPUs, the fast cores only, or a list you tick. On an R6S, "fast cores only" is the `f0` mask. |
+| Transmit CPUs (XPS) | all CPUs | Same choices. The CPUs are spread over the port's TX queues, so it only matters on ports with more than one. |
 | RFS flows per queue | 128 | Receive Flow Steering table size; 0 turns it off. |
-| OpenWrt packet steering | turned off | The built-in packet steering rewrites the masks on network events, so it is switched off while this is applied. |
-| irqbalance | Automatic | On when a port uses hardware RSS, off otherwise. Can be forced on or off, or left alone. Ignored if irqbalance is not installed. |
+| OpenWrt packet steering | turned off | The built-in packet steering rewrites the masks on network events. |
+
+**Interrupts**
+
+| Setting | Default | Meaning |
+|---|---|---|
+| NIC interrupts | Automatic | Automatic runs irqbalance only when a port uses hardware RSS. The alternatives are pinning to chosen CPUs, always irqbalance, neither, or leaving it alone. |
+| Interrupt CPUs | fast cores | Used when pinning: each port interrupt goes to the next CPU in the list. |
+
+**CPU**
+
+| Setting | Default | Meaning |
+|---|---|---|
+| CPU governor | `performance` | Any governor the device offers, or leave it alone. |
+
+**Port features** (need the `ethtool` package; all default to "do not change")
+
+| Setting | Meaning |
+|---|---|
+| Ports | The ports the three settings below apply to; none selected means all. |
+| Energy Efficient Ethernet | On or off. Changing it re-negotiates the link. |
+| Flow control (pause frames) | On or off. Changing it re-negotiates the link. |
+| Receive offload (GRO) | On or off. |
+
+**Expert**
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Hardware RSS drivers | `r8125 igb igc ixgbe i40e ice atlantic` | A port counts as hardware RSS only if its driver is listed and it has more than one RX queue. |
+| Backlog queue length | unchanged | `net.core.netdev_max_backlog` |
+| Packets per poll round | unchanged | `net.core.netdev_budget` |
+
+Fast cores are the CPUs within 10% of the best `cpu_capacity` (or top frequency where the kernel reports no capacity). On a router whose cores are all the same, that is every CPU.
 
 Physical Ethernet ports are the network devices that have a driver and no device type, which leaves out wireless, DSA switch ports, bridges and VLANs.
 
-The first Apply saves the governor, packet steering and irqbalance state it found. Restore puts back the parts Apply changed and resets the queues.
+The first Apply saves what it finds. Restore puts back only what Apply changed: governor, packet steering, irqbalance, pinned interrupts, kernel limits and port features, and it resets the queues.
 
 ## Pages
 
-**Overview** shows whether the tuning is applied, whether it starts at boot, the governor, packet steering and irqbalance state, and a table of the ports (driver, link, RX queues, RPS/XPS masks).
+**Overview** shows at a glance whether the tuning is applied and starts at boot, the governor, OpenWrt packet steering, irqbalance and firewall flow offloading. Below that, a ports table (driver, link, queues, steering mode, RPS, XPS and interrupt CPUs) and a CPU table (type, top speed, governor, and which CPUs do receive steering and NIC interrupts).
 
 | Control | Runs |
 |---|---|
@@ -37,7 +71,7 @@ Restore only lasts past a reboot if start at boot is disabled as well.
 
 **Advanced** has the updater and the output of `/usr/sbin/nettune-status`, which also works over SSH.
 
-Syslog gets one line per port and one summary line on `start`, and one line on `stop` (`logread -e nettune`).
+Syslog (`logread -e nettune`) gets one line per port and one summary line on `start`, one line on `stop`, and one line when nettune is installed, updated or removed.
 
 ## Updating
 
@@ -95,6 +129,7 @@ luci-app-nettune/
   root/etc/init.d/nettune                   init script (procd, reloads on config change)
   root/usr/sbin/nettune-status              text status
   root/usr/libexec/nettune-call             JSON backend: status, check, update
+  root/usr/share/nettune/lib.sh             shared shell functions: ports, CPUs, interrupts
   root/usr/share/nettune/version            version, compared by the updater
   root/lib/upgrade/keep.d/nettune           keeps the saved state across sysupgrade
   root/usr/share/luci/menu.d/luci-app-nettune.json

@@ -1,0 +1,68 @@
+#!/bin/sh
+# sourced by /etc/init.d/nettune, nettune-call and nettune-status
+
+NT_CPU=/sys/devices/system/cpu
+# drivers that spread the load in hardware, unless the config lists its own
+NT_RSS_DRIVERS="r8125 igb igc ixgbe i40e ice atlantic"
+
+# physical Ethernet ports: have a driver and no DEVTYPE (wlan, dsa, bridge, vlan all set one)
+nt_ports() {
+	local d
+	for d in /sys/class/net/*; do
+		[ -e "$d/device/driver" ] || continue
+		grep -qs '^DEVTYPE=' "$d/uevent" || echo "${d##*/}"
+	done
+}
+
+# CPU numbers
+nt_cpus() {
+	local c
+	for c in "$NT_CPU"/cpu[0-9]*; do echo "${c##*cpu}"; done | sort -n
+}
+
+# relative speed of CPU $1: its capacity, else its top frequency, else all equal
+nt_speed() {
+	cat "$NT_CPU/cpu$1/cpu_capacity" 2>/dev/null ||
+		cat "$NT_CPU/cpu$1/cpufreq/cpuinfo_max_freq" 2>/dev/null || echo 1
+}
+
+# the fast cores: within 10% of the best one, so every CPU on a symmetric system
+nt_fast() {
+	local c s max=0
+	for c in $(nt_cpus); do
+		s=$(nt_speed "$c")
+		[ "$s" -gt "$max" ] && max=$s
+	done
+	for c in $(nt_cpus); do
+		[ $(($(nt_speed "$c") * 10)) -ge $((max * 9)) ] && echo "$c"
+	done
+}
+
+# $1=all|fast|custom $2=custom CPU list -> CPU numbers (unknown CPUs dropped, nothing left = all)
+nt_pick() {
+	local c out=
+	case "$1" in
+		fast) nt_fast; return ;;
+		custom) for c in $2; do [ -d "$NT_CPU/cpu$c" ] && out="$out $c"; done ;;
+	esac
+	if [ -n "$out" ]; then echo $out; else nt_cpus; fi
+}
+
+# CPU numbers -> hex mask (first 32 CPUs)
+nt_mask() {
+	local c m=0
+	for c in "$@"; do
+		[ "$c" -lt 32 ] && m=$((m | (1 << c)))
+	done
+	printf '%x\n' "$m"
+}
+
+# IRQ numbers of port $1: the MSI vectors of its PCI device, else the lines naming it in /proc/interrupts
+nt_irqs() {
+	local d=/sys/class/net/$1/device/msi_irqs
+	if [ -d "$d" ]; then
+		ls "$d"
+	else
+		awk -v p="$1" '{ n = $NF; sub(/[:-].*/, "", n); if (n == p) { sub(/:/, "", $1); print $1 } }' /proc/interrupts
+	fi
+}

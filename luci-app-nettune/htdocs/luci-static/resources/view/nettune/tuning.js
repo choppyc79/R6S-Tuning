@@ -3,69 +3,176 @@
 'require form';
 'require fs';
 
+// "4-7" style text for a list of CPU objects
+function range(list) {
+	const ids = list.map(c => c.id);
+
+	if (!ids.length)
+		return '-';
+
+	return ids.every((id, i) => !i || id == ids[i - 1] + 1) && ids.length > 1
+		? ids[0] + '-' + ids[ids.length - 1]
+		: ids.join(', ');
+}
+
 return view.extend({
 	load() {
 		return L.resolveDefault(fs.exec('/usr/libexec/nettune-call', [ 'status' ]).then(res => JSON.parse(res.stdout)), {});
 	},
 
 	render(st) {
-		const all = (st.cpus >= 32) ? 'ffffffff' : ((1 << (st.cpus || 1)) - 1).toString(16);
+		const cpus = st.cpus || [],
+		      ports = st.ports || [],
+		      fast = cpus.filter(c => c.fast),
+		      mixed = fast.length < cpus.length;
 		let m, s, o;
+
+		// an "all / fast / choose" selector plus the CPU tick list it opens
+		const pick = function(tab, name, title, descr, dep) {
+			let o = s.taboption(tab, form.ListValue, name, title, descr);
+
+			o.value('all', _('All CPUs (%s)').format(range(cpus)));
+			o.value('fast', mixed ? _('Fast cores only (%s)').format(range(fast)) : _('Fast cores only (all cores are the same here)'));
+			o.value('custom', _('Choose...'));
+			o.default = 'all';
+
+			if (dep)
+				o.depends.apply(o, dep);
+
+			let l = s.taboption(tab, form.MultiValue, name + '_cpus', _('CPUs'));
+
+			cpus.forEach(c => l.value(String(c.id), 'CPU %d%s%s'.format(c.id,
+				c.mhz ? ' · %s GHz'.format((c.mhz / 1000).toFixed(1)) : '',
+				mixed ? (c.fast ? ' · ' + _('fast') : ' · ' + _('efficiency')) : '')));
+
+			const want = {};
+
+			want[name] = 'custom';
+
+			if (dep)
+				want[dep[0]] = dep[1];
+
+			l.depends(want);
+
+			return o;
+		};
+
+		const keep = function(tab, name, title, descr) {
+			let o = s.taboption(tab, form.ListValue, name, title, descr);
+
+			o.value('keep', _('Do not change'));
+			o.value('on', _('On'));
+			o.value('off', _('Off'));
+			o.default = 'keep';
+
+			return o;
+		};
 
 		m = new form.Map('nettune', _('Network Tuning'),
 			_('What Apply sets. Save & Apply re-applies straight away while the tuning is applied; otherwise the settings are used at the next Apply or boot.'));
 
 		s = m.section(form.NamedSection, 'main', 'nettune');
+		s.tab('steer', _('Packet steering'));
+		s.tab('irq', _('Interrupts'));
+		s.tab('cpu', _('CPU'));
+		s.tab('nic', _('Port features'));
+		s.tab('expert', _('Expert'));
 
-		o = s.option(form.ListValue, 'governor', _('CPU governor'),
-			st.governors ? _('Currently %s.').format(st.governor) : _('This device has no CPU frequency scaling, so there is nothing to set.'));
-		(st.governors || '').split(/\s+/).filter(g => g).forEach(g => o.value(g));
-		o.value('keep', _('Do not change'));
-		o.default = 'performance';
+		/* packet steering */
 
-		o = s.option(form.ListValue, 'steering', _('RPS/XPS'),
-			_('Software steering spreads receive and transmit work over the CPUs. Automatic leaves it off on ports whose driver already does this in hardware (RSS).'));
-		o.value('auto', _('Automatic (by driver)'));
+		o = s.taboption('steer', form.DummyValue, '_ports', _('Detected ports'));
+		o.cfgvalue = function() {
+			return ports.length
+				? ports.map(p => '%s (%s, %d RX / %d TX)'.format(p.name, p.driver, p.rxq, p.txq)).join(' · ')
+				: _('none');
+		};
+
+		o = s.taboption('steer', form.ListValue, 'steering', _('Receive steering (RPS/XPS)'),
+			_('Spreads packet processing over the chosen CPUs in software. Automatic does this on every port except those whose driver already spreads the load in hardware.'));
+		o.value('auto', _('Automatic'));
 		o.value('on', _('On for every port'));
 		o.value('off', _('Off'));
 		o.default = 'auto';
 
-		o = s.option(form.Value, 'mask', _('CPU mask'),
-			_('Hex mask of the CPUs to steer to. Empty uses all %d CPUs (%s).').format(st.cpus || 1, all));
-		o.optional = true;
-		o.placeholder = all;
-		o.depends('steering', 'auto');
-		o.depends('steering', 'on');
-		o.validate = function(section_id, value) {
-			return !value || /^[0-9a-fA-F]+(,[0-9a-fA-F]+)*$/.test(value) || _('Expecting a hex CPU mask such as %s').format(all);
-		};
+		pick('steer', 'rps', _('Receive CPUs (RPS)'),
+			_('The CPUs that process received packets. On a router with fast and efficiency cores, the fast cores are the usual choice.'));
 
-		o = s.option(form.DynamicList, 'rss_drivers', _('RSS drivers'),
-			_('Drivers treated as hardware RSS when a port has more than one receive queue. The driver of each port is shown on the Overview tab.'));
-		o.depends('steering', 'auto');
+		pick('steer', 'xps', _('Transmit CPUs (XPS)'),
+			_('The CPUs that send on each transmit queue. Only has an effect on ports with more than one TX queue.'));
 
-		o = s.option(form.Value, 'rfs_flows', _('RFS flows per queue'),
-			_('Receive Flow Steering table size for each receive queue; 0 turns it off. It only helps traffic that ends on the router itself, not traffic it forwards.'));
+		o = s.taboption('steer', form.Value, 'rfs_flows', _('RFS flows per queue'),
+			_('Keeps a connection on the CPU where its program runs. Only helps traffic that ends on the router itself; 0 turns it off.'));
 		o.datatype = 'uinteger';
 		o.default = '128';
-		o.depends('steering', 'auto');
-		o.depends('steering', 'on');
 
-		o = s.option(form.ListValue, 'packet_steering', _('OpenWrt packet steering'),
-			_('The built-in packet steering writes its own masks on network events, so it should be off while RPS/XPS is set here.'));
+		o = s.taboption('steer', form.ListValue, 'packet_steering', _('OpenWrt packet steering'),
+			_('OpenWrt\'s own packet steering rewrites these masks on network events, so it should be off while steering is set here.'));
 		o.value('off', _('Turn off (recommended)'));
 		o.value('keep', _('Do not change'));
 		o.default = 'off';
 
-		o = s.option(form.ListValue, 'irqbalance', _('irqbalance'),
-			st.irqbalance == 'not installed'
-				? _('irqbalance is not installed, so this setting has no effect.')
-				: _('Automatic turns it on when a port uses hardware RSS, and off otherwise.'));
+		/* interrupts */
+
+		o = s.taboption('irq', form.ListValue, 'irq', _('NIC interrupts'),
+			_('Which CPUs take the interrupts of the network ports. Automatic runs irqbalance only when a port spreads its load in hardware.'));
 		o.value('auto', _('Automatic'));
-		o.value('on', _('On'));
-		o.value('off', _('Off'));
+		o.value('pin', _('Pin to chosen CPUs'));
+		o.value('irqbalance', _('Let irqbalance decide') + (st.irqbalance == 'not installed' ? ' ' + _('(not installed)') : ''));
+		o.value('off', _('irqbalance off, no pinning'));
 		o.value('keep', _('Do not change'));
 		o.default = 'auto';
+
+		o = pick('irq', 'irq_pin', _('Interrupt CPUs'),
+			_('Each port interrupt goes to the next CPU in this list, so the ports are spread over them.'), [ 'irq', 'pin' ]);
+		o.default = 'fast';
+
+		/* CPU */
+
+		o = s.taboption('cpu', form.ListValue, 'governor', _('CPU governor'),
+			st.governors
+				? _('Performance keeps the cores at full speed, which gives the steadiest packet handling. Currently %s.').format(st.governor)
+				: _('This device has no CPU frequency scaling, so there is nothing to set.'));
+		(st.governors || '').split(/\s+/).filter(g => g).forEach(g => o.value(g));
+		o.value('keep', _('Do not change'));
+		o.default = 'performance';
+
+		/* port features */
+
+		if (st.ethtool) {
+			o = s.taboption('nic', form.MultiValue, 'nic_ports', _('Ports'),
+				_('The ports these three settings apply to. None selected means all of them.'));
+			ports.forEach(p => o.value(p.name, '%s (%s)'.format(p.name, p.driver)));
+
+			keep('nic', 'eee', _('Energy Efficient Ethernet'),
+				_('EEE saves a little power but can add latency or link drops on some 2.5G ports. Changing it re-negotiates the link.'));
+			keep('nic', 'pause', _('Flow control (pause frames)'),
+				_('Pause frames let the other end hold traffic back, which can work against QoS. Changing it re-negotiates the link.'));
+			keep('nic', 'gro', _('Receive offload (GRO)'),
+				_('Merges received packets before they are processed. Usually best left on for throughput.'));
+		}
+		else {
+			o = s.taboption('nic', form.DummyValue, '_ethtool', _('Not available'));
+			o.cfgvalue = function() {
+				return _('Install the ethtool package to change EEE, flow control and GRO per port.');
+			};
+		}
+
+		/* expert */
+
+		o = s.taboption('expert', form.DynamicList, 'rss_drivers', _('Hardware RSS drivers'),
+			_('Drivers that spread the load in hardware. Automatic steering skips a port only if its driver is listed here and it has more than one RX queue.'));
+
+		o = s.taboption('expert', form.Value, 'backlog', _('Backlog queue length'),
+			_('Packets a CPU may queue before dropping (net.core.netdev_max_backlog). Empty leaves it alone.'));
+		o.datatype = 'uinteger';
+		o.optional = true;
+		o.placeholder = st.backlog;
+
+		o = s.taboption('expert', form.Value, 'budget', _('Packets per poll round'),
+			_('Packets handled in one network poll round (net.core.netdev_budget). Empty leaves it alone.'));
+		o.datatype = 'uinteger';
+		o.optional = true;
+		o.placeholder = st.budget;
 
 		return m.render();
 	}

@@ -23,8 +23,10 @@ jobs:
           sh -n luci-app-nettune/root/etc/init.d/nettune
           sh -n luci-app-nettune/root/usr/libexec/nettune-call
           sh -n luci-app-nettune/root/usr/sbin/nettune-status
+          sh -n luci-app-nettune/root/usr/share/nettune/lib.sh
           shellcheck -s dash install.sh
-          shellcheck -s dash -e SC1091,SC3043 luci-app-nettune/root/usr/libexec/nettune-call
+          shellcheck -s dash -e SC3043,SC2012,SC2086,SC2034 luci-app-nettune/root/usr/share/nettune/lib.sh
+          shellcheck -s dash -e SC1091,SC3043,SC2046 luci-app-nettune/root/usr/libexec/nettune-call
           shellcheck -s dash -e SC1091,SC2015,SC2012 luci-app-nettune/root/usr/sbin/nettune-status
       - name: JSON
         run: |

@@ -6,6 +6,7 @@ KEEP=/etc/sysupgrade.conf
 INIT=/etc/init.d/nettune
 # version goes last, so a failed run never claims the new version
 SRC="root/etc/config/nettune
+root/usr/share/nettune/lib.sh
 root/etc/init.d/nettune
 root/usr/sbin/nettune-status
 root/usr/libexec/nettune-call
@@ -26,6 +27,9 @@ OLD="$OLDINIT /usr/sbin/r6s-status /usr/libexec/r6s-tune-call /usr/share/r6s-tun
 /www/luci-static/resources/view/r6s-tune/advanced.js
 /usr/share/luci/menu.d/luci-app-r6s-tune.json
 /usr/share/rpcd/acl.d/luci-app-r6s-tune.json"
+
+VER=/usr/share/nettune/version
+old=$(cat "$VER" /usr/share/r6s-tune/version 2>/dev/null | head -n1)
 
 keep() { grep -qxF "$1" "$KEEP" 2>/dev/null || echo "$1" >>"$KEEP"; }
 
@@ -68,8 +72,15 @@ done
 if [ "$1" = remove ]; then
 	rm -f /etc/nettune.state /var/run/nettune.applied
 	[ -f "$KEEP" ] && sed -i '/nettune/d' "$KEEP"
+	logger -t nettune "removed${old:+ $old}"
 else
 	for d in $EXTRA; do keep "$d"; done
+	new=$(cat "$VER")
+	case "$old" in
+		'')     logger -t nettune "installed $new" ;;
+		"$new") logger -t nettune "reinstalled $new" ;;
+		*)      logger -t nettune "updated $old -> $new" ;;
+	esac
 
 	# take over from r6s-tune: same saved state and boot setting; re-applied if it was live
 	if [ -x "$OLDINIT" ]; then

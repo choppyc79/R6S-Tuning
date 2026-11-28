@@ -1,6 +1,8 @@
 #!/bin/sh
 # /usr/sbin/nettune-status - show what nettune has set
 
+. /usr/share/nettune/lib.sh
+
 r() { cat "$1" 2>/dev/null || echo -; }
 mhz() { echo $(($(cat "$1" 2>/dev/null || echo 0) / 1000)); }
 h() { printf '\n== %s ==\n' "$1"; }
@@ -16,11 +18,12 @@ printf '%-10s %s\n' \
 	load "$(cut -d' ' -f1-3 /proc/loadavg)"
 
 h CPU
-for c in /sys/devices/system/cpu/cpu[0-9]*; do
-	[ -d "$c/cpufreq" ] || continue
-	printf '%-6s %-12s %5s MHz (max %s)\n' "${c##*/}" \
-		"$(r "$c/cpufreq/scaling_governor")" \
-		"$(mhz "$c/cpufreq/scaling_cur_freq")" "$(mhz "$c/cpufreq/cpuinfo_max_freq")"
+fast=" $(nt_fast | tr '\n' ' ')"
+for c in $(nt_cpus); do
+	[ "${fast#* "$c" }" != "$fast" ] && t=fast || t=slow
+	printf 'cpu%-3s %-5s %-12s %5s MHz (max %s)\n' "$c" "$t" \
+		"$(r "$NT_CPU/cpu$c/cpufreq/scaling_governor")" \
+		"$(mhz "$NT_CPU/cpu$c/cpufreq/scaling_cur_freq")" "$(mhz "$NT_CPU/cpu$c/cpufreq/cpuinfo_max_freq")"
 done
 
 h Services
@@ -36,19 +39,23 @@ if [ -x /etc/init.d/irqbalance ]; then
 else
 	printf '%-16s not installed\n' irqbalance
 fi
+printf '%-16s sw=%s hw=%s\n' flow_offloading \
+	"$(uci -q get 'firewall.@defaults[0].flow_offloading' || echo 0)" \
+	"$(uci -q get 'firewall.@defaults[0].flow_offloading_hw' || echo 0)"
 
 h Settings
 uci -q show nettune.main | sed 's/^nettune\.main\.//; /^nettune\.main=/d'
 
+h Kernel
+for f in rps_sock_flow_entries netdev_max_backlog netdev_budget; do
+	printf '%-22s %s\n' "$f" "$(r "/proc/sys/net/core/$f")"
+done
+
 h Interfaces
-ports=
-for d in /sys/class/net/*; do
-	# physical Ethernet ports only, same rule as the init script
-	[ -e "$d/device/driver" ] || continue
-	grep -qs '^DEVTYPE=' "$d/uevent" && continue
-	ports="$ports|${d##*/}"
+for dev in $(nt_ports); do
+	d=/sys/class/net/$dev
 	drv=$(readlink "$d/device/driver"); drv=${drv##*/}
-	printf '%s: %s %s, %s, %sMb/s, rx=%s tx=%s\n' "${d##*/}" "$drv" \
+	printf '%s: %s %s, %s, %sMb/s, rx=%s tx=%s\n' "$dev" "$drv" \
 		"$(r "/sys/module/$drv/version")" "$(r "$d/operstate")" "$(r "$d/speed")" \
 		"$(ls -d "$d"/queues/rx-* 2>/dev/null | wc -l)" \
 		"$(ls -d "$d"/queues/tx-* 2>/dev/null | wc -l)"
@@ -58,13 +65,9 @@ for d in /sys/class/net/*; do
 	for q in "$d"/queues/tx-*; do
 		printf '  %-6s xps=%s\n' "${q##*/}" "$(r "$q/xps_cpus")"
 	done
-done
-printf 'rps_sock_flow_entries=%s\n' "$(r /proc/sys/net/core/rps_sock_flow_entries)"
-
-h IRQs
-[ -n "$ports" ] && grep -E "(${ports#|})" /proc/interrupts | while read -r irq rest; do
-	irq=${irq%:}
-	printf '%-5s %-14s cpus=%-6s eff=%s\n' "$irq" "${rest##* }" \
-		"$(r "/proc/irq/$irq/smp_affinity_list")" \
-		"$(r "/proc/irq/$irq/effective_affinity_list")"
+	for i in $(nt_irqs "$dev"); do
+		[ -d "/proc/irq/$i" ] || continue
+		printf '  irq %-4s cpus=%-6s eff=%s\n' "$i" \
+			"$(r "/proc/irq/$i/smp_affinity_list")" "$(r "/proc/irq/$i/effective_affinity_list")"
+	done
 done
