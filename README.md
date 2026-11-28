@@ -64,3 +64,7 @@ luci-app-r6s-tune/
 ## Branches
 
 Work is done on `dev` and merged to `main` by pull request.
+
+## Licence
+
+GPL-2.0-only, the same licence as OpenWrt. See `LICENSE`.
