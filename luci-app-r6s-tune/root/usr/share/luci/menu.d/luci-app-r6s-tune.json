@@ -3,12 +3,30 @@
 		"title": "R6S Tune",
 		"order": 48,
 		"action": {
-			"type": "view",
-			"path": "r6s-tune"
+			"type": "alias",
+			"path": "admin/system/r6s-tune/overview"
 		},
 		"depends": {
 			"acl": [ "luci-app-r6s-tune" ],
 			"fs": { "/etc/init.d/r6s-tune": "executable" }
+		}
+	},
+
+	"admin/system/r6s-tune/overview": {
+		"title": "Overview",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "r6s-tune/overview"
+		}
+	},
+
+	"admin/system/r6s-tune/advanced": {
+		"title": "Advanced",
+		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "r6s-tune/advanced"
 		}
 	}
 }

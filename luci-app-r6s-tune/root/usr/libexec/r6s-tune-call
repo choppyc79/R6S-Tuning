@@ -1,0 +1,101 @@
+#!/bin/sh
+# /usr/libexec/r6s-tune-call status|check|update - JSON backend for luci-app-r6s-tune
+
+. /usr/share/libubox/jshn.sh
+
+URL=https://raw.githubusercontent.com/choppyc79/R6S-Tuning/main
+VER=/usr/share/r6s-tune/version
+INIT=/etc/init.d/r6s-tune
+TMP=/tmp/r6s-tune-install.sh
+
+r() { cat "$1" 2>/dev/null; }
+yn() { "$@" >/dev/null 2>&1 && echo 1 || echo 0; }
+get() { wget -qT 10 -O "$1" "$2" 2>/dev/null; }
+
+# x.y.z -> comparable integer
+num() { echo "$1" | awk -F. '{ printf "%d%03d%03d", $1, $2, $3 }'; }
+newer() { [ "$(num "$new")" -gt "$(num "$cur")" ]; }
+
+# version on main -> $new; anything that is not a dotted number fails
+latest() {
+	new=$(get - "$URL/luci-app-r6s-tune/root$VER")
+	case "$new" in
+		''|*[!0-9.]*|.*|*.|*..*) new=; return 1 ;;
+	esac
+}
+
+versions() {
+	json_add_string installed "$cur"
+	json_add_string latest "$new"
+}
+
+applied() { [ -f /etc/r6s-tune.state ] && [ "$gov" = performance ]; }
+
+status() {
+	local d drv irq
+
+	gov=$(r /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor)
+	if [ ! -x /etc/init.d/irqbalance ]; then irq="not installed"
+	elif pidof irqbalance >/dev/null; then irq=running
+	else irq=stopped
+	fi
+
+	json_add_string version "$cur"
+	json_add_boolean applied "$(yn applied)"
+	json_add_boolean boot "$(yn "$INIT" enabled)"
+	json_add_string governor "$gov"
+	json_add_string packet_steering "$(uci -q get network.globals.packet_steering)"
+	json_add_string irqbalance "$irq"
+
+	json_add_array ports
+	for d in /sys/class/net/eth*; do
+		[ -e "$d/device/driver" ] || continue
+		drv=$(readlink "$d/device/driver")
+		set -- "$d"/queues/rx-*
+		json_add_object ""
+		json_add_string name "${d##*/}"
+		json_add_string driver "${drv##*/}"
+		json_add_string link "$(r "$d/operstate")"
+		json_add_string speed "$(r "$d/speed")"
+		json_add_int rxq $#
+		json_add_string rps "$(r "$1/rps_cpus")"
+		json_add_string xps "$(r "$d/queues/tx-0/xps_cpus")"
+		json_close_object
+	done
+	json_close_array
+}
+
+check() {
+	latest || { json_add_string error "Could not read the latest version from GitHub"; return; }
+	versions
+	json_add_boolean available "$(yn newer)"
+}
+
+update() {
+	latest || { json_add_string error "Could not read the latest version from GitHub"; return; }
+	newer || { versions; json_add_boolean updated 0; return; }
+
+	# fetch to a file and syntax-check it before running it as root;
+	# install.sh replaces files by rename, so this running script is safe
+	if get "$TMP" "$URL/install.sh" && [ -s "$TMP" ] && sh -n "$TMP" 2>/dev/null &&
+		sh "$TMP" >/dev/null 2>&1; then
+		logger -t r6s-tune "updated $cur -> $(r "$VER")"
+		cur=$(r "$VER")
+		versions
+		json_add_boolean updated 1
+	else
+		logger -t r6s-tune "update $cur -> $new failed"
+		json_add_string error "Download or install failed, check the router's internet access and try again"
+	fi
+	rm -f "$TMP"
+}
+
+cur=$(r "$VER")
+new=
+
+json_init
+case "$1" in
+	status|check|update) "$1" ;;
+	*) echo "usage: $0 status|check|update" >&2; exit 1 ;;
+esac
+json_dump
