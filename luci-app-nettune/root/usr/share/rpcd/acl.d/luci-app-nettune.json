@@ -1,0 +1,27 @@
+{
+	"luci-app-nettune": {
+		"description": "Grant access to Network Tuning",
+		"read": {
+			"cgi-io": [ "exec" ],
+			"file": {
+				"/usr/libexec/nettune-call status": [ "exec" ],
+				"/usr/libexec/nettune-call check": [ "exec" ],
+				"/usr/sbin/nettune-status": [ "exec" ]
+			},
+			"ubus": {
+				"file": [ "exec" ]
+			},
+			"uci": [ "nettune" ]
+		},
+		"write": {
+			"file": {
+				"/etc/init.d/nettune start": [ "exec" ],
+				"/etc/init.d/nettune stop": [ "exec" ],
+				"/etc/init.d/nettune enable": [ "exec" ],
+				"/etc/init.d/nettune disable": [ "exec" ],
+				"/usr/libexec/nettune-call update": [ "exec" ]
+			},
+			"uci": [ "nettune" ]
+		}
+	}
+}

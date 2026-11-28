@@ -4,8 +4,8 @@
 'require fs';
 'require ui';
 
-const CALL = '/usr/libexec/r6s-tune-call';
-const REPO = 'https://github.com/choppyc79/R6S-Tuning';
+const CALL = '/usr/libexec/nettune-call';
+const REPO = 'https://github.com/choppyc79/nettune';
 const ro = !L.hasViewPermission() || null;
 
 function row(name, value) {
@@ -27,7 +27,7 @@ return view.extend({
 	load() {
 		return Promise.all([
 			L.resolveDefault(call('status'), {}),
-			L.resolveDefault(fs.exec('/usr/sbin/r6s-status'), {})
+			L.resolveDefault(fs.exec('/usr/sbin/nettune-status'), {})
 		]);
 	},
 
@@ -59,7 +59,7 @@ return view.extend({
 	},
 
 	show(installed, u) {
-		dom.content(document.getElementById('r6s-update'), this.update(installed, u));
+		dom.content(document.getElementById('nettune-update'), this.update(installed, u));
 	},
 
 	handleCheck() {
@@ -84,8 +84,8 @@ return view.extend({
 			// refresh the browser's cached copies of the views before reloading
 			const v = L.env.resource_version ? '?v=' + L.env.resource_version : '';
 
-			return Promise.all([ 'overview', 'advanced' ].map(n =>
-				fetch('%s/view/r6s-tune/%s.js%s'.format(L.env.base_url, n, v), { cache: 'reload' }).catch(() => null)
+			return Promise.all([ 'overview', 'tuning', 'advanced' ].map(n =>
+				fetch('%s/view/nettune/%s.js%s'.format(L.env.base_url, n, v), { cache: 'reload' }).catch(() => null)
 			)).then(() => window.setTimeout(() => window.location.reload(), 1500));
 		}, this)).catch(fail.bind(null, _('Update failed')));
 	},
@@ -94,16 +94,16 @@ return view.extend({
 		const status = (data[1].stdout || '').trim();
 
 		return E([], [
-			E('h2', _('R6S Tune')),
+			E('h2', _('Network Tuning')),
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', _('Update')),
 				E('div', { 'class': 'cbi-section-descr' },
-					_('Updates come from the main branch on GitHub and replace the scripts and these pages. The tuning in effect is not touched: press Apply on the Overview tab afterwards to run the new script.')),
-				E('div', { 'id': 'r6s-update' }, this.update(data[0].version, null))
+					_('Updates come from the main branch on GitHub and replace the scripts and these pages. Your settings and the tuning in effect are not touched: press Re-apply on the Overview tab afterwards to run the new script.')),
+				E('div', { 'id': 'nettune-update' }, this.update(data[0].version, null))
 			]),
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', _('Details')),
-				E('pre', {}, status || _('Not applied - r6s-status is created by Apply and removed by Restore.'))
+				E('pre', {}, status || _('Could not run /usr/sbin/nettune-status.'))
 			])
 		]);
 	},

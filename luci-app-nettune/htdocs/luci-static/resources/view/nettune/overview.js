@@ -4,8 +4,8 @@
 'require fs';
 'require ui';
 
-const INIT = '/etc/init.d/r6s-tune';
-const CALL = '/usr/libexec/r6s-tune-call';
+const INIT = '/etc/init.d/nettune';
+const CALL = '/usr/libexec/nettune-call';
 const ro = !L.hasViewPermission() || null;
 const STEER = { '': _('Not set'), '0': _('Off') };
 
@@ -42,7 +42,7 @@ return view.extend({
 
 	refresh() {
 		return this.load().then(L.bind(function(st) {
-			dom.content(document.getElementById('r6s-tune'), this.body(st));
+			dom.content(document.getElementById('nettune'), this.body(st));
 		}, this));
 	},
 
@@ -66,7 +66,7 @@ return view.extend({
 	body(st) {
 		if (!st)
 			return E('div', { 'class': 'alert-message warning' },
-				_('Could not read the r6s-tune status from %s.').format(CALL));
+				_('Could not read the status from %s.').format(CALL));
 
 		return [
 			E('div', { 'class': 'cbi-section' }, [
@@ -74,7 +74,7 @@ return view.extend({
 				E('table', { 'class': 'table' }, [
 					row(_('State'), label(st.applied, _('Applied'), _('Not applied'))),
 					row(_('Start at boot'), label(st.boot, _('Enabled'), _('Disabled'))),
-					row(_('CPU governor'), st.governor || '-'),
+					row(_('CPU governor'), st.governor || _('Not available')),
 					row(_('Packet steering'), STEER[st.packet_steering] || _('On')),
 					row(_('irqbalance'), st.irqbalance)
 				]),
@@ -89,17 +89,17 @@ return view.extend({
 			]),
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', _('Ports')),
-				st.ports.length ? ports(st.ports) : E('em', _('No eth ports found.'))
+				st.ports.length ? ports(st.ports) : E('em', _('No physical Ethernet ports found.'))
 			])
 		];
 	},
 
 	render(st) {
 		return E([], [
-			E('h2', _('R6S Tune')),
+			E('h2', _('Network Tuning')),
 			E('div', { 'class': 'cbi-map-descr' },
-				_('CPU governor, packet steering, RPS/XPS and irqbalance tuning for the NanoPi R6S. Restore puts the settings saved before the first Apply back; disable start at boot as well if they should stay that way after a reboot.')),
-			E('div', { 'id': 'r6s-tune' }, this.body(st))
+				_('CPU governor, packet steering (RPS/XPS/RFS) and irqbalance tuning. What Apply sets is chosen on the Tuning tab. Restore puts the settings saved before the first Apply back; disable start at boot as well if they should stay that way after a reboot.')),
+			E('div', { 'id': 'nettune' }, this.body(st))
 		]);
 	},
 

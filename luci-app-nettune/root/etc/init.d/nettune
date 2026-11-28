@@ -1,0 +1,192 @@
+#!/bin/sh /etc/rc.common
+# /etc/init.d/nettune - CPU governor, RPS/XPS/RFS and irqbalance tuning
+# settings: /etc/config/nettune (LuCI: Network > Network Tuning)
+# start applies them and snapshots the pre-tune state once, stop puts it back
+
+START=99
+USE_PROCD=1
+
+STATE=/etc/nettune.state
+LIVE=/var/run/nettune.applied
+RSS_DRIVERS="r8125 igb igc ixgbe i40e ice atlantic"
+
+on() { [ -x "/etc/init.d/$1" ] && "/etc/init.d/$1" enabled && echo 1 || echo 0; }
+
+# snapshot pre-tune state once, so stop can put it back as it was
+save_state() {
+	[ -f "$STATE" ] && return 0
+	cat >"$STATE" <<-EOF
+		ps_uci='$(uci -q get network.globals.packet_steering)'
+		ps_boot=$(on packet_steering)
+		irq_uci='$(uci -q get irqbalance.irqbalance.enabled)'
+		irq_boot=$(on irqbalance)
+		gov='$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null)'
+	EOF
+}
+
+# note in the snapshot that start changed $1 (gov, ps, irq), so stop puts back only that
+manage() { grep -qx "m_$1=1" "$STATE" || echo "m_$1=1" >>"$STATE"; }
+
+# $1=config.section.option  $2=value ('' = was unset)
+uci_put() {
+	[ "$(uci -q get "$1")" = "$2" ] && return 0
+	if [ -n "$2" ]; then uci -q set "$1=$2"; else uci -q delete "$1"; fi
+	uci -q commit "${1%%.*}"
+}
+
+# $1=service  $2=1 enable+restart / 0 stop+disable
+svc() {
+	[ -x "/etc/init.d/$1" ] || return 0
+	if [ "$2" = 1 ]; then
+		"/etc/init.d/$1" enable
+		"/etc/init.d/$1" restart
+	else
+		"/etc/init.d/$1" stop
+		"/etc/init.d/$1" disable
+	fi >/dev/null 2>&1
+}
+
+# physical Ethernet ports: have a driver and no DEVTYPE (wlan, dsa, bridge, vlan all set one)
+ports() {
+	local d
+	for d in /sys/class/net/*; do
+		[ -e "$d/device/driver" ] && ! grep -qs '^DEVTYPE=' "$d/uevent" && echo "${d##*/}"
+	done
+}
+
+# hex mask covering every CPU
+allmask() {
+	local c n=0
+	for c in /sys/devices/system/cpu/cpu[0-9]*; do n=$((n + 1)); done
+	[ "$n" -ge 32 ] && echo ffffffff || printf '%x\n' $(((1 << n) - 1))
+}
+
+governors() {
+	local f
+	for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+		[ -w "$f" ] && echo "$1" >"$f" 2>/dev/null
+	done
+}
+
+load_config() {
+	config_load nettune
+	config_get governor main governor performance
+	config_get steering main steering auto
+	config_get mask main mask
+	config_get rfs_flows main rfs_flows 128
+	config_get irqbalance main irqbalance auto
+	config_get packet_steering main packet_steering off
+	config_get rss_drivers main rss_drivers "$RSS_DRIVERS"
+
+	case "$mask" in ''|*[!0-9a-fA-F,]*) mask=$(allmask) ;; esac
+	case "$rfs_flows" in ''|*[!0-9]*) rfs_flows=128 ;; esac
+}
+
+start_service() {
+	local governor steering mask rfs_flows irqbalance packet_steering rss_drivers
+	local f d dev drv nq m irq rss=0 c=0 n=0
+
+	load_config
+	save_state
+
+	[ "$governor" = keep ] || {
+		manage gov
+		governors "$governor"
+	}
+
+	# built-in packet steering off: stop drops its procd interface/network triggers,
+	# uci=0 keeps a re-enabled copy (e.g. after sysupgrade) from re-applying its masks
+	[ "$packet_steering" = keep ] || {
+		manage ps
+		uci_put network.globals.packet_steering 0
+		svc packet_steering 0
+	}
+
+	for dev in $(ports); do
+		d=/sys/class/net/$dev
+		drv=$(readlink "$d/device/driver"); drv=${drv##*/}
+		set -- "$d"/queues/rx-*; nq=$#
+
+		# auto: a multi-queue port on an RSS driver spreads the load in hardware,
+		# everything else gets RPS/XPS
+		m=$mask
+		case "$steering" in
+			off) m=0 ;;
+			auto) [ "$nq" -gt 1 ] && case " $rss_drivers " in *" $drv "*) m=0; rss=1 ;; esac ;;
+		esac
+
+		for f in "$d"/queues/rx-*/rps_cpus "$d"/queues/tx-*/xps_cpus; do
+			[ -w "$f" ] && echo "$m" >"$f" 2>/dev/null
+		done
+		for f in "$d"/queues/rx-*/rps_flow_cnt; do
+			[ -w "$f" ] || continue
+			if [ "$m" = 0 ]; then echo 0 >"$f"; else echo "$rfs_flows" >"$f" && c=$((c + rfs_flows)); fi
+		done
+
+		logger -t nettune "$dev: $drv rxq=$nq rps=$m"
+		n=$((n + 1))
+	done
+	echo "$c" >/proc/sys/net/core/rps_sock_flow_entries
+
+	# irqbalance: auto = on when a port uses hardware RSS, off otherwise
+	case "$irqbalance" in
+		auto) irq=$rss ;;
+		on)   irq=1 ;;
+		off)  irq=0 ;;
+		*)    irq= ;;
+	esac
+	[ -n "$irq" ] && {
+		manage irq
+		[ -x /etc/init.d/irqbalance ] && uci_put irqbalance.irqbalance.enabled "$irq"
+		svc irqbalance "$irq"
+	}
+
+	touch "$LIVE"
+	logger -t nettune "started: ports=$n governor=$governor steering=$steering mask=$mask" \
+		"rfs=$c irqbalance=$irqbalance packet_steering=$packet_steering"
+}
+
+# Save & Apply in LuCI (or reload_config) re-applies while the service is started
+service_triggers() {
+	procd_add_reload_trigger nettune
+}
+
+stop_service() {
+	local f dev ps_uci ps_boot irq_uci irq_boot gov m_gov m_ps m_irq r=
+
+	rm -f "$LIVE"
+	[ -f "$STATE" ] && . "$STATE"
+
+	# queues back to kernel defaults before packet steering re-applies its own
+	for dev in $(ports); do
+		for f in /sys/class/net/"$dev"/queues/rx-*/rps_cpus /sys/class/net/"$dev"/queues/tx-*/xps_cpus \
+			/sys/class/net/"$dev"/queues/rx-*/rps_flow_cnt; do
+			[ -w "$f" ] && echo 0 >"$f" 2>/dev/null
+		done
+	done
+	echo 0 >/proc/sys/net/core/rps_sock_flow_entries
+
+	[ -f "$STATE" ] || {
+		logger -t nettune "stopped: queues reset, no $STATE to restore from"
+		return 0
+	}
+
+	# put back what start changed, as it was before the first start
+	[ -n "$m_gov" ] && [ -n "$gov" ] && {
+		governors "$gov"
+		r="$r governor=$gov"
+	}
+	[ -n "$m_ps" ] && {
+		uci_put network.globals.packet_steering "$ps_uci"
+		svc packet_steering "$ps_boot"
+		r="$r packet_steering(uci=${ps_uci:-unset} boot=$ps_boot)"
+	}
+	[ -n "$m_irq" ] && {
+		[ -x /etc/init.d/irqbalance ] && [ -n "$irq_uci" ] && uci_put irqbalance.irqbalance.enabled "$irq_uci"
+		svc irqbalance "$irq_boot"
+		r="$r irqbalance(uci=${irq_uci:-unset} boot=$irq_boot)"
+	}
+
+	rm -f "$STATE"
+	logger -t nettune "stopped: queues reset, restored${r:- nothing else}"
+}

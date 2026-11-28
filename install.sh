@@ -1,22 +1,38 @@
 #!/bin/sh
-# install.sh [remove] - put r6s-tune and its LuCI app on a running router without building a package
+# install.sh [remove] - put nettune and its LuCI app on a running router without building a package
 
-URL=https://raw.githubusercontent.com/choppyc79/R6S-Tuning/main/luci-app-r6s-tune
+URL=https://raw.githubusercontent.com/choppyc79/nettune/main/luci-app-nettune
 KEEP=/etc/sysupgrade.conf
-INIT=/etc/init.d/r6s-tune
+INIT=/etc/init.d/nettune
 # version goes last, so a failed run never claims the new version
-SRC="root/etc/init.d/r6s-tune
-root/usr/libexec/r6s-tune-call
-htdocs/luci-static/resources/view/r6s-tune/overview.js
-htdocs/luci-static/resources/view/r6s-tune/advanced.js
-root/usr/share/luci/menu.d/luci-app-r6s-tune.json
-root/usr/share/rpcd/acl.d/luci-app-r6s-tune.json
-root/usr/share/r6s-tune/version"
-# files from earlier versions
-OLD="/www/luci-static/resources/view/r6s-tune.js"
+SRC="root/etc/config/nettune
+root/etc/init.d/nettune
+root/usr/sbin/nettune-status
+root/usr/libexec/nettune-call
+root/lib/upgrade/keep.d/nettune
+htdocs/luci-static/resources/view/nettune/overview.js
+htdocs/luci-static/resources/view/nettune/tuning.js
+htdocs/luci-static/resources/view/nettune/advanced.js
+root/usr/share/luci/menu.d/luci-app-nettune.json
+root/usr/share/rpcd/acl.d/luci-app-nettune.json
+root/usr/share/nettune/version"
+# not downloaded, but must survive a sysupgrade too
+EXTRA="/etc/rc.d/S99nettune /etc/nettune.state"
+# r6s-tune, the name before 2.0.0
+OLDINIT=/etc/init.d/r6s-tune
+OLD="$OLDINIT /usr/sbin/r6s-status /usr/libexec/r6s-tune-call /usr/share/r6s-tune/version
+/www/luci-static/resources/view/r6s-tune.js
+/www/luci-static/resources/view/r6s-tune/overview.js
+/www/luci-static/resources/view/r6s-tune/advanced.js
+/usr/share/luci/menu.d/luci-app-r6s-tune.json
+/usr/share/rpcd/acl.d/luci-app-r6s-tune.json"
+
+keep() { grep -qxF "$1" "$KEEP" 2>/dev/null || echo "$1" >>"$KEEP"; }
 
 # put the pre-tune settings back before the script goes
-[ "$1" = remove ] && [ -x "$INIT" ] && { "$INIT" stop; "$INIT" disable; }
+[ "$1" = remove ] && for i in "$INIT" "$OLDINIT"; do
+	[ -x "$i" ] && { "$i" stop; "$i" disable; }
+done
 
 for s in $SRC; do
 	case "$s" in
@@ -24,15 +40,19 @@ for s in $SRC; do
 		*)        d=/${s#root/} ;;
 	esac
 	case "$d" in
-		/etc/init.d/*|/usr/libexec/*) m=755 ;;
-		*)                            m=644 ;;
+		/etc/init.d/*|/usr/libexec/*|/usr/sbin/*) m=755 ;;
+		*)                                        m=644 ;;
 	esac
 
 	if [ "$1" = remove ]; then
 		rm -f "$d"
-		case "${d%/*}" in */r6s-tune) rmdir "${d%/*}" 2>/dev/null ;; esac
+		case "${d%/*}" in */nettune) rmdir "${d%/*}" 2>/dev/null ;; esac
 		continue
 	fi
+
+	keep "$d"
+	# never overwrite the user's settings
+	case "$d" in /etc/config/*) [ -f "$d" ] && continue ;; esac
 
 	# download beside the target and rename, so a file in use is never half-written
 	mkdir -p "${d%/*}"
@@ -43,14 +63,35 @@ for s in $SRC; do
 		echo "failed: $URL/$s" >&2
 		exit 1
 	fi
-	grep -qxF "$d" "$KEEP" 2>/dev/null || echo "$d" >>"$KEEP"
 done
+
+if [ "$1" = remove ]; then
+	rm -f /etc/nettune.state /var/run/nettune.applied
+	[ -f "$KEEP" ] && sed -i '/nettune/d' "$KEEP"
+else
+	for d in $EXTRA; do keep "$d"; done
+
+	# take over from r6s-tune: same saved state and boot setting; re-applied if it was live
+	if [ -x "$OLDINIT" ]; then
+		[ -f /etc/r6s-tune.state ] && [ ! -f /etc/nettune.state ] && {
+			# r6s-tune always changed all three
+			printf 'm_gov=1\nm_ps=1\nm_irq=1\n' >>/etc/r6s-tune.state
+			mv /etc/r6s-tune.state /etc/nettune.state
+		}
+		"$OLDINIT" enabled && "$INIT" enable
+		"$OLDINIT" disable
+		[ -f /etc/nettune.state ] &&
+			[ "$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null)" = performance ] &&
+			"$INIT" start
+	fi
+fi
 
 for d in $OLD; do
 	rm -f "$d"
-	[ -f "$KEEP" ] && sed -i "\|^$d\$|d" "$KEEP"
+	case "${d%/*}" in */r6s-tune) rmdir "${d%/*}" 2>/dev/null ;; esac
 done
-[ "$1" = remove ] && [ -f "$KEEP" ] && sed -i '/r6s-tune/d' "$KEEP"
+rm -f /etc/r6s-tune.state
+[ -f "$KEEP" ] && sed -i '/r6s-tune/d' "$KEEP"
 
 rm -f /tmp/luci-indexcache.*
 rm -rf /tmp/luci-modulecache/

@@ -1,12 +1,13 @@
 #!/bin/sh
-# /usr/libexec/r6s-tune-call status|check|update - JSON backend for luci-app-r6s-tune
+# /usr/libexec/nettune-call status|check|update - JSON backend for luci-app-nettune
 
 . /usr/share/libubox/jshn.sh
 
-URL=https://raw.githubusercontent.com/choppyc79/R6S-Tuning/main
-VER=/usr/share/r6s-tune/version
-INIT=/etc/init.d/r6s-tune
-TMP=/tmp/r6s-tune-install.sh
+URL=https://raw.githubusercontent.com/choppyc79/nettune/main
+VER=/usr/share/nettune/version
+INIT=/etc/init.d/nettune
+TMP=/tmp/nettune-install.sh
+CPUFREQ=/sys/devices/system/cpu/cpu0/cpufreq
 
 r() { cat "$1" 2>/dev/null; }
 yn() { "$@" >/dev/null 2>&1 && echo 1 || echo 0; }
@@ -18,7 +19,7 @@ newer() { [ "$(num "$new")" -gt "$(num "$cur")" ]; }
 
 # version on main -> $new; anything that is not a dotted number fails
 latest() {
-	new=$(get - "$URL/luci-app-r6s-tune/root$VER")
+	new=$(get - "$URL/luci-app-nettune/root$VER")
 	case "$new" in
 		''|*[!0-9.]*|.*|*.|*..*) new=; return 1 ;;
 	esac
@@ -29,27 +30,29 @@ versions() {
 	json_add_string latest "$new"
 }
 
-applied() { [ -f /etc/r6s-tune.state ] && [ "$gov" = performance ]; }
-
 status() {
 	local d drv irq
 
-	gov=$(r /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor)
 	if [ ! -x /etc/init.d/irqbalance ]; then irq="not installed"
 	elif pidof irqbalance >/dev/null; then irq=running
 	else irq=stopped
 	fi
+	set -- /sys/devices/system/cpu/cpu[0-9]*
 
 	json_add_string version "$cur"
-	json_add_boolean applied "$(yn applied)"
+	json_add_boolean applied "$(yn [ -f /var/run/nettune.applied ])"
 	json_add_boolean boot "$(yn "$INIT" enabled)"
-	json_add_string governor "$gov"
+	json_add_int cpus $#
+	json_add_string governor "$(r "$CPUFREQ/scaling_governor")"
+	json_add_string governors "$(r "$CPUFREQ/scaling_available_governors")"
 	json_add_string packet_steering "$(uci -q get network.globals.packet_steering)"
 	json_add_string irqbalance "$irq"
 
+	# physical Ethernet ports only, same rule as the init script
 	json_add_array ports
-	for d in /sys/class/net/eth*; do
+	for d in /sys/class/net/*; do
 		[ -e "$d/device/driver" ] || continue
+		grep -qs '^DEVTYPE=' "$d/uevent" && continue
 		drv=$(readlink "$d/device/driver")
 		set -- "$d"/queues/rx-*
 		json_add_object ""
@@ -79,12 +82,12 @@ update() {
 	# install.sh replaces files by rename, so this running script is safe
 	if get "$TMP" "$URL/install.sh" && [ -s "$TMP" ] && sh -n "$TMP" 2>/dev/null &&
 		sh "$TMP" >/dev/null 2>&1; then
-		logger -t r6s-tune "updated $cur -> $(r "$VER")"
+		logger -t nettune "updated $cur -> $(r "$VER")"
 		cur=$(r "$VER")
 		versions
 		json_add_boolean updated 1
 	else
-		logger -t r6s-tune "update $cur -> $new failed"
+		logger -t nettune "update $cur -> $new failed"
 		json_add_string error "Download or install failed, check the router's internet access and try again"
 	fi
 	rm -f "$TMP"
