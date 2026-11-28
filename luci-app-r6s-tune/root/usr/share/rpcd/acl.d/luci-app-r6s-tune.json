@@ -1,0 +1,23 @@
+{
+	"luci-app-r6s-tune": {
+		"description": "Grant access to R6S tuning",
+		"read": {
+			"file": {
+				"/etc/init.d/r6s-tune enabled": [ "exec" ],
+				"/usr/sbin/r6s-status": [ "exec" ],
+				"/sbin/logread -e r6s-tune": [ "exec" ]
+			},
+			"ubus": {
+				"file": [ "exec" ]
+			}
+		},
+		"write": {
+			"file": {
+				"/etc/init.d/r6s-tune start": [ "exec" ],
+				"/etc/init.d/r6s-tune stop": [ "exec" ],
+				"/etc/init.d/r6s-tune enable": [ "exec" ],
+				"/etc/init.d/r6s-tune disable": [ "exec" ]
+			}
+		}
+	}
+}
