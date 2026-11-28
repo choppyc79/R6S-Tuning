@@ -21,7 +21,8 @@ function label(ok, yes, no) {
 
 function tile(title, body) {
 	return E('div', { 'class': 'ifacebox', 'style': 'margin:0 .7em .7em 0;min-width:11em' }, [
-		E('div', { 'class': 'ifacebox-head' }, title),
+		// no ifacebox-head: its fixed light background stays white on dark themes
+		E('div', { 'style': 'padding:.3em .8em;border-bottom:1px solid var(--border-color-high, rgba(128,128,128,.4));opacity:.8' }, title),
 		E('div', { 'class': 'ifacebox-body', 'style': 'padding:.6em' }, body)
 	]);
 }
@@ -188,7 +189,7 @@ return view.extend({
 
 	render(st) {
 		return E([], [
-			E('h2', _('Network Tuning')),
+			E('h2', 'nettune'),
 			E('div', { 'class': 'cbi-map-descr' },
 				_('Apply sets what is chosen on the Tuning tab. Restore puts back what Apply changed; disable start at boot as well if it should stay that way after a reboot.')),
 			E('div', { 'id': 'nettune' }, this.body(st))

@@ -1,6 +1,6 @@
 # nettune
 
-Network tuning for OpenWrt routers, with LuCI pages under **Network → Network Tuning**: CPU governor, packet steering (RPS/XPS/RFS) and irqbalance.
+Network tuning for OpenWrt routers, with LuCI pages under **Network → nettune**: CPU governor, packet steering (RPS/XPS/RFS), NIC interrupts and port features.
 
 It started as `r6s-tune` for the NanoPi R6S. From 2.0.0 nothing in it is specific to that board: ports, CPU count and available governors are detected, and what gets set is chosen in `/etc/config/nettune`.
 

@@ -1,6 +1,6 @@
 {
 	"luci-app-nettune": {
-		"description": "Grant access to Network Tuning",
+		"description": "Grant access to nettune",
 		"read": {
 			"cgi-io": [ "exec" ],
 			"file": {

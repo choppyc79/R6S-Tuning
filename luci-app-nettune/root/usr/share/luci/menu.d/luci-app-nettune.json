@@ -1,6 +1,6 @@
 {
 	"admin/network/nettune": {
-		"title": "Network Tuning",
+		"title": "nettune",
 		"order": 75,
 		"action": {
 			"type": "alias",

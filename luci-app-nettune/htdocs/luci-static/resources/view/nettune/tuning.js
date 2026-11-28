@@ -68,7 +68,7 @@ return view.extend({
 			return o;
 		};
 
-		m = new form.Map('nettune', _('Network Tuning'),
+		m = new form.Map('nettune', 'nettune',
 			_('What Apply sets. Save & Apply re-applies straight away while the tuning is applied; otherwise the settings are used at the next Apply or boot.'));
 
 		s = m.section(form.NamedSection, 'main', 'nettune');

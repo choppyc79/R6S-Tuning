@@ -1,6 +1,6 @@
 #!/bin/sh /etc/rc.common
 # /etc/init.d/nettune - CPU governor, RPS/XPS/RFS, NIC interrupts and NIC features
-# settings: /etc/config/nettune (LuCI: Network > Network Tuning)
+# settings: /etc/config/nettune (LuCI: Network > nettune)
 # start applies them and snapshots the pre-tune state once, stop puts it back
 
 START=99
