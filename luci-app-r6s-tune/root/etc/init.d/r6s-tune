@@ -172,11 +172,8 @@ start() {
 	# irqbalance: on for r8125 RSS, off otherwise
 	[ -x /etc/init.d/irqbalance ] && uci_put irqbalance.irqbalance.enabled "$rss"
 	svc irqbalance "$rss"
-	logger -t r6s-tune "governor=performance rfs=$c irqbalance=$rss"
-
-	# full status snapshot to syslog
-	[ -x "$STATUS" ] && "$STATUS" 2>&1 | grep . | logger -t r6s-tune
-	return 0
+	[ "$rss" = 1 ] && f=on || f=off
+	logger -t r6s-tune "started: governor=performance packet_steering=off irqbalance=$f rfs=$c"
 }
 
 stop() {
