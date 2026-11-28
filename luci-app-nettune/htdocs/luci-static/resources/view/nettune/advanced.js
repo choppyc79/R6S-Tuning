@@ -94,7 +94,7 @@ return view.extend({
 		const status = (data[1].stdout || '').trim();
 
 		return E([], [
-			E('h2', _('Network Tuning')),
+			E('h2', 'nettune'),
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', _('Update')),
 				E('div', { 'class': 'cbi-section-descr' },

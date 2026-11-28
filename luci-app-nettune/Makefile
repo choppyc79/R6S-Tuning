@@ -1,6 +1,6 @@
 include $(TOPDIR)/rules.mk
 
-LUCI_TITLE:=Network Tuning: CPU governor, RPS/XPS/RFS and irqbalance, with LuCI pages
+LUCI_TITLE:=nettune: CPU governor, RPS/XPS/RFS, NIC interrupts and port features, with LuCI pages
 LUCI_DEPENDS:=+luci-base
 LUCI_PKGARCH:=all
 
