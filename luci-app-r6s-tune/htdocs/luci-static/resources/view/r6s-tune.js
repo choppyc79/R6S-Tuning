@@ -11,8 +11,7 @@ return view.extend({
 	load() {
 		return Promise.all([
 			L.resolveDefault(fs.exec(INIT, [ 'enabled' ]), {}),
-			L.resolveDefault(fs.exec('/usr/sbin/r6s-status'), {}),
-			L.resolveDefault(fs.exec('/sbin/logread', [ '-e', 'r6s-tune' ]), {})
+			L.resolveDefault(fs.exec('/usr/sbin/r6s-status'), {})
 		]);
 	},
 
@@ -41,8 +40,7 @@ return view.extend({
 
 	body(data) {
 		const enabled = data[0].code === 0,
-		      status = (data[1].stdout || '').trim(),
-		      log = (data[2].stdout || '').trim().split('\n').slice(-100).join('\n');
+		      status = (data[1].stdout || '').trim();
 
 		return [
 			E('div', { 'class': 'cbi-section' }, [
@@ -56,10 +54,6 @@ return view.extend({
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', _('Status')),
 				E('pre', {}, status || _('Not applied - r6s-status is created by Apply and removed by Restore.'))
-			]),
-			E('div', { 'class': 'cbi-section' }, [
-				E('h3', _('Log')),
-				E('pre', { 'style': 'max-height:30em;overflow:auto' }, log || _('No r6s-tune log entries.'))
 			])
 		];
 	},

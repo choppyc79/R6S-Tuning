@@ -11,9 +11,11 @@ The init script ships inside the package at `luci-app-r6s-tune/root/etc/init.d/r
 | Apply | `/etc/init.d/r6s-tune start` |
 | Restore | `/etc/init.d/r6s-tune stop` |
 | Enabled / Disabled at boot | `/etc/init.d/r6s-tune disable` / `enable` |
-| Refresh | re-reads status and log |
+| Refresh | re-reads status |
 
-Below the buttons it shows the output of `/usr/sbin/r6s-status` and the last 100 lines of `logread -e r6s-tune`.
+Below the buttons it shows the output of `/usr/sbin/r6s-status`.
+
+Syslog gets one line per port and one summary line on `start`, and one line on `stop` (`logread -e r6s-tune`).
 
 Restore only lasts past a reboot if boot is disabled as well.
 

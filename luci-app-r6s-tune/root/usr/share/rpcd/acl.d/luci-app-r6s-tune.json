@@ -4,8 +4,7 @@
 		"read": {
 			"file": {
 				"/etc/init.d/r6s-tune enabled": [ "exec" ],
-				"/usr/sbin/r6s-status": [ "exec" ],
-				"/sbin/logread -e r6s-tune": [ "exec" ]
+				"/usr/sbin/r6s-status": [ "exec" ]
 			},
 			"ubus": {
 				"file": [ "exec" ]
