@@ -2,12 +2,12 @@
 # /usr/libexec/nettune-call status|check|update - JSON backend for luci-app-nettune
 
 . /usr/share/libubox/jshn.sh
+. /usr/share/nettune/lib.sh
 
 URL=https://raw.githubusercontent.com/choppyc79/nettune/main
 VER=/usr/share/nettune/version
 INIT=/etc/init.d/nettune
 TMP=/tmp/nettune-install.sh
-CPUFREQ=/sys/devices/system/cpu/cpu0/cpufreq
 
 r() { cat "$1" 2>/dev/null; }
 yn() { "$@" >/dev/null 2>&1 && echo 1 || echo 0; }
@@ -30,39 +30,75 @@ versions() {
 	json_add_string latest "$new"
 }
 
+# OR of the hex masks in the given files (single-word masks)
+ormask() {
+	local f v m=0
+	for f in "$@"; do
+		v=$(r "$f"); v=${v##*,}
+		[ -n "$v" ] && m=$((m | 0x$v))
+	done
+	printf '%x\n' "$m"
+}
+
 status() {
-	local d drv irq
+	local c d dev drv i irq fast flow rss
 
 	if [ ! -x /etc/init.d/irqbalance ]; then irq="not installed"
 	elif pidof irqbalance >/dev/null; then irq=running
 	else irq=stopped
 	fi
-	set -- /sys/devices/system/cpu/cpu[0-9]*
+	flow=off
+	[ "$(uci -q get 'firewall.@defaults[0].flow_offloading')" = 1 ] && flow=software
+	[ "$flow" = software ] && [ "$(uci -q get 'firewall.@defaults[0].flow_offloading_hw')" = 1 ] && flow=hardware
+	fast=" $(nt_fast | tr '\n' ' ')"
+	rss=" $(uci -q get nettune.main.rss_drivers || echo "$NT_RSS_DRIVERS") "
 
 	json_add_string version "$cur"
 	json_add_boolean applied "$(yn [ -f /var/run/nettune.applied ])"
 	json_add_boolean boot "$(yn "$INIT" enabled)"
-	json_add_int cpus $#
-	json_add_string governor "$(r "$CPUFREQ/scaling_governor")"
-	json_add_string governors "$(r "$CPUFREQ/scaling_available_governors")"
+	json_add_string governor "$(r "$NT_CPU/cpu0/cpufreq/scaling_governor")"
+	json_add_string governors "$(r "$NT_CPU/cpu0/cpufreq/scaling_available_governors")"
 	json_add_string packet_steering "$(uci -q get network.globals.packet_steering)"
 	json_add_string irqbalance "$irq"
+	json_add_string flow "$flow"
+	json_add_boolean ethtool "$(yn command -v ethtool)"
+	json_add_string backlog "$(r /proc/sys/net/core/netdev_max_backlog)"
+	json_add_string budget "$(r /proc/sys/net/core/netdev_budget)"
 
-	# physical Ethernet ports only, same rule as the init script
+	json_add_array cpus
+	for c in $(nt_cpus); do
+		json_add_object ""
+		json_add_int id "$c"
+		json_add_int mhz $(($(r "$NT_CPU/cpu$c/cpufreq/cpuinfo_max_freq" || echo 0) / 1000))
+		json_add_string governor "$(r "$NT_CPU/cpu$c/cpufreq/scaling_governor")"
+		json_add_boolean fast "$(yn [ "${fast#* "$c" }" != "$fast" ])"
+		json_close_object
+	done
+	json_close_array
+
 	json_add_array ports
-	for d in /sys/class/net/*; do
-		[ -e "$d/device/driver" ] || continue
-		grep -qs '^DEVTYPE=' "$d/uevent" && continue
-		drv=$(readlink "$d/device/driver")
+	for dev in $(nt_ports); do
+		d=/sys/class/net/$dev
+		drv=$(readlink "$d/device/driver"); drv=${drv##*/}
 		set -- "$d"/queues/rx-*
 		json_add_object ""
-		json_add_string name "${d##*/}"
-		json_add_string driver "${drv##*/}"
+		json_add_string name "$dev"
+		json_add_string driver "$drv"
+		# spreads the load in hardware: more than one RX queue on a listed driver
+		i=0
+		[ $# -gt 1 ] && [ "${rss#* "$drv" }" != "$rss" ] && i=1
+		json_add_boolean rss "$i"
 		json_add_string link "$(r "$d/operstate")"
 		json_add_string speed "$(r "$d/speed")"
 		json_add_int rxq $#
-		json_add_string rps "$(r "$1/rps_cpus")"
-		json_add_string xps "$(r "$d/queues/tx-0/xps_cpus")"
+		json_add_string rps "$(ormask "$d"/queues/rx-*/rps_cpus)"
+		set -- "$d"/queues/tx-*
+		json_add_int txq $#
+		json_add_string xps "$(ormask "$d"/queues/tx-*/xps_cpus)"
+		# CPUs currently taking the port's interrupts
+		json_add_string irq "$(for i in $(nt_irqs "$dev"); do
+			r "/proc/irq/$i/effective_affinity_list" || r "/proc/irq/$i/smp_affinity_list"
+		done | sort -un | xargs)"
 		json_close_object
 	done
 	json_close_array
@@ -82,7 +118,6 @@ update() {
 	# install.sh replaces files by rename, so this running script is safe
 	if get "$TMP" "$URL/install.sh" && [ -s "$TMP" ] && sh -n "$TMP" 2>/dev/null &&
 		sh "$TMP" >/dev/null 2>&1; then
-		logger -t nettune "updated $cur -> $(r "$VER")"
 		cur=$(r "$VER")
 		versions
 		json_add_boolean updated 1
