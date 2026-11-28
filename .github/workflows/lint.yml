@@ -1,0 +1,32 @@
+name: lint
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shell
+        run: |
+          sh -n install.sh
+          shellcheck -s dash install.sh
+      - name: JSON
+        run: |
+          for f in $(find . -name '*.json' -not -path './.git/*'); do
+            python3 -m json.tool "$f" /dev/null
+          done
+      - name: LuCI views
+        run: |
+          # views end in a top-level return, so wrap them before the syntax check
+          for f in $(find . -path '*/resources/view/*.js'); do
+            { echo '(function(){'; cat "$f"; echo '})'; } >/tmp/view.js
+            node --check /tmp/view.js
+          done

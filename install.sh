@@ -20,11 +20,13 @@ for s in $SRC; do
 	fi
 
 	mkdir -p "${d%/*}"
-	wget -qO "$d.tmp" "$URL/$s" && [ -s "$d.tmp" ] && mv "$d.tmp" "$d" || {
+	if wget -qO "$d.tmp" "$URL/$s" && [ -s "$d.tmp" ]; then
+		mv "$d.tmp" "$d"
+	else
 		rm -f "$d.tmp"
 		echo "failed: $URL/$s" >&2
 		exit 1
-	}
+	fi
 	grep -qxF "$d" "$KEEP" 2>/dev/null || echo "$d" >>"$KEEP"
 done
 
