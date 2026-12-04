@@ -1,5 +1,5 @@
 #!/bin/sh /etc/rc.common
-# /etc/init.d/nettune - CPU governor, RPS/XPS/RFS, NIC interrupts and NIC features
+# /etc/init.d/nettune - CPU governor, RPS/XPS/RFS, NIC interrupts, NIC features, kernel limits
 # settings: /etc/config/nettune (LuCI: Network > nettune)
 # start applies them and snapshots the pre-tune state once, stop puts it back
 
@@ -10,7 +10,7 @@ USE_PROCD=1
 
 STATE=/etc/nettune.state
 LIVE=/var/run/nettune.applied
-SYSCTL=/proc/sys/net/core
+OFF=/var/run/nettune.restored
 ETHTOOL=$(command -v ethtool)
 
 on() { [ -x "/etc/init.d/$1" ] && "/etc/init.d/$1" enabled && echo 1 || echo 0; }
@@ -37,12 +37,12 @@ uci_put() {
 	uci -q commit "${1%%.*}"
 }
 
-# $1=service  $2=1 enable+restart / 0 stop+disable
+# $1=service  $2=1 enable+start (one already running is left alone) / 0 stop+disable
 svc() {
 	[ -x "/etc/init.d/$1" ] || return 0
 	if [ "$2" = 1 ]; then
-		"/etc/init.d/$1" enable
-		"/etc/init.d/$1" restart
+		"/etc/init.d/$1" enabled || "/etc/init.d/$1" enable
+		pidof "$1" >/dev/null || "/etc/init.d/$1" start
 	else
 		"/etc/init.d/$1" stop
 		"/etc/init.d/$1" disable
@@ -56,12 +56,19 @@ governors() {
 	done
 }
 
-# $1=name under /proc/sys/net/core  $2=value ('' = leave alone); the old value is kept for stop
+# $1=sysctl key  $2=value ('' = as it was before nettune); the old value is kept in the
+# snapshot as a "#sysctl" line
 sysctl_put() {
-	case "$2" in ''|*[!0-9]*) return 0 ;; esac
-	[ -w "$SYSCTL/$1" ] || return 0
-	grep -q "^sc_$1=" "$STATE" || echo "sc_$1='$(cat "$SYSCTL/$1")'" >>"$STATE"
-	echo "$2" >"$SYSCTL/$1"
+	local f old
+	f=$(nt_sysctl "$1")
+	[ -w "$f" ] || return 0
+	old=$(sed -n "s/^#sysctl $1 //p" "$STATE")
+	case "$2" in
+		'') [ -n "$old" ] && echo "$old" >"$f" && sed -i "/^#sysctl $1 /d" "$STATE" ;;
+		*[!0-9]*) ;;
+		*) [ -n "$old" ] || echo "#sysctl $1 $(cat "$f")" >>"$STATE"
+			echo "$2" >"$f" 2>/dev/null ;;
+	esac
 }
 
 # $1=port $2=eee|pause|gro -> on|off
@@ -133,12 +140,9 @@ load_config() {
 	config_get xps_cpus main xps_cpus
 	config_get rfs_flows main rfs_flows 128
 	config_get packet_steering main packet_steering off
-	config_get rss_drivers main rss_drivers "$NT_RSS_DRIVERS"
 	config_get irq main irq
 	config_get irq_pin main irq_pin fast
 	config_get irq_pin_cpus main irq_pin_cpus
-	config_get backlog main backlog
-	config_get budget main budget
 	config_get eee main eee keep
 	config_get pause main pause keep
 	config_get gro main gro keep
@@ -153,15 +157,18 @@ load_config() {
 }
 
 start_service() {
-	local governor steering rps rps_cpus xps xps_cpus rfs_flows packet_steering rss_drivers
-	local irq irq_pin irq_pin_cpus backlog budget eee pause gro nic_ports
-	local f d dev drv nq m i v rpsmask xpslist irqlist pinned ib rss=0 c=0 n=0 k=0
+	local governor steering rps rps_cpus xps xps_cpus rfs_flows packet_steering
+	local irq irq_pin irq_pin_cpus eee pause gro nic_ports
+	local f d dev drv nq ncpu hw m i v rpsmask xpslist irqlist pinned ib rss=0 c=0 n=0 k=0
 
+	# one run at a time: boot, LuCI and the hotplug script can all ask for one
+	procd_lock
 	load_config
 	save_state
 	rpsmask=$(nt_mask $(nt_pick "$rps" "$rps_cpus"))
 	xpslist=$(nt_pick "$xps" "$xps_cpus")
 	irqlist=$(nt_pick "$irq_pin" "$irq_pin_cpus")
+	set -- $(nt_cpus); ncpu=$#
 
 	[ "$governor" = keep ] || {
 		manage gov
@@ -176,27 +183,29 @@ start_service() {
 		svc packet_steering 0
 	}
 
+	# truncated, never removed: the hotplug scripts go by whether it exists
 	irq_reset
-	rm -f "$LIVE"
-	touch "$LIVE"
+	: >"$LIVE"
+	rm -f "$OFF"
 
 	for dev in $(nt_ports); do
 		d=/sys/class/net/$dev
 		drv=$(readlink "$d/device/driver"); drv=${drv##*/}
 		set -- "$d"/queues/rx-*; nq=$#
 
-		# auto: a multi-queue port on an RSS driver spreads the load in hardware,
-		# everything else gets RPS/XPS
-		m=$rpsmask
+		# auto: RPS stays off only where hardware RSS already has an RX queue per CPU;
+		# with fewer queues than CPUs (4 on an 8-core router) RPS spreads the rest
+		m=$rpsmask hw=
+		nt_rss "$dev" && hw=1 rss=1
 		case "$steering" in
 			off) m=0 ;;
-			auto) [ "$nq" -gt 1 ] && case " $rss_drivers " in *" $drv "*) m=0; rss=1 ;; esac ;;
+			auto) [ -n "$hw" ] && [ "$nq" -ge "$ncpu" ] && m=0 ;;
 		esac
 
 		for f in "$d"/queues/rx-*/rps_cpus; do
 			[ -w "$f" ] && echo "$m" >"$f" 2>/dev/null
 		done
-		if [ "$m" = 0 ]; then xps_put "$d"; else xps_put "$d" $xpslist; fi
+		if [ "$steering" = off ]; then xps_put "$d"; else xps_put "$d" $xpslist; fi
 		for f in "$d"/queues/rx-*/rps_flow_cnt; do
 			[ -w "$f" ] || continue
 			if [ "$m" = 0 ]; then echo 0 >"$f"; else echo "$rfs_flows" >"$f" && c=$((c + rfs_flows)); fi
@@ -221,13 +230,15 @@ start_service() {
 			done ;;
 		esac
 
-		logger -t nettune "$dev: $drv rxq=$nq rps=$m${pinned:+ irq=${pinned%,}}"
+		[ -n "$quiet" ] || logger -t nettune "$dev: $drv rxq=$nq${hw:+ rss} rps=$m${pinned:+ irq=${pinned%,}}"
 		n=$((n + 1))
 	done
-	echo "$c" >"$SYSCTL/rps_sock_flow_entries"
+	echo "$c" >/proc/sys/net/core/rps_sock_flow_entries
 
-	sysctl_put netdev_max_backlog "$backlog"
-	sysctl_put netdev_budget "$budget"
+	for f in $NT_SYSCTL; do
+		config_get v main "${f%%=*}"
+		sysctl_put "${f#*=}" "$v"
+	done
 
 	# irqbalance: auto = on when a port uses hardware RSS; pinning needs it off
 	case "$irq" in
@@ -242,7 +253,7 @@ start_service() {
 		svc irqbalance "$ib"
 	}
 
-	logger -t nettune "started: ports=$n governor=$governor steering=$steering rps=$rpsmask" \
+	logger -t nettune "${quiet:-started}: ports=$n governor=$governor steering=$steering rps=$rpsmask" \
 		"rfs=$c irq=$irq packet_steering=$packet_steering"
 }
 
@@ -251,12 +262,25 @@ service_triggers() {
 	procd_add_reload_trigger nettune
 }
 
+# the same as start with one log line: Save & Apply, and 99-nettune when a network device appears
+reload_service() {
+	quiet=re-applied
+	start
+}
+
+# called by the iface hotplug script at the first ifup, and later by rc.d at S99: whichever
+# gets there first applies, the other only re-applies
+boot() {
+	procd_lock
+	if [ -f "$LIVE" ]; then reload; else start; fi
+}
+
 stop_service() {
-	local f dev v ps_uci ps_boot irq_uci irq_boot gov m_gov m_ps m_irq
-	local sc_netdev_max_backlog sc_netdev_budget r=
+	local f dev v ps_uci ps_boot irq_uci irq_boot gov m_gov m_ps m_irq r=
 
 	irq_reset
 	rm -f "$LIVE"
+	: >"$OFF"
 	[ -f "$STATE" ] && . "$STATE"
 
 	# queues back to kernel defaults before packet steering re-applies its own
@@ -266,7 +290,7 @@ stop_service() {
 			[ -w "$f" ] && echo 0 >"$f" 2>/dev/null
 		done
 	done
-	echo 0 >"$SYSCTL/rps_sock_flow_entries"
+	echo 0 >/proc/sys/net/core/rps_sock_flow_entries
 
 	[ -f "$STATE" ] || {
 		logger -t nettune "stopped: queues reset, no $STATE to restore from"
@@ -288,9 +312,8 @@ stop_service() {
 		svc irqbalance "$irq_boot"
 		r="$r irqbalance(uci=${irq_uci:-unset} boot=$irq_boot)"
 	}
-	for f in netdev_max_backlog netdev_budget; do
-		eval "v=\$sc_$f"
-		[ -n "$v" ] && echo "$v" >"$SYSCTL/$f" && r="$r $f=$v"
+	for f in $(sed -n 's/^#sysctl \(.*\) /\1=/p' "$STATE"); do
+		echo "${f#*=}" >"$(nt_sysctl "${f%%=*}")" 2>/dev/null && r="$r ${f##*.}"
 	done
 	[ -n "$ETHTOOL" ] && sed -n 's/^#nic //p' "$STATE" | while read -r dev f v; do
 		nic_set "$dev" "$f" "$v"

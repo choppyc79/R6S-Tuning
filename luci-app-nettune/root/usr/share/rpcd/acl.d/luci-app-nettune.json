@@ -6,6 +6,7 @@
 			"file": {
 				"/usr/libexec/nettune-call status": [ "exec" ],
 				"/usr/libexec/nettune-call check": [ "exec" ],
+				"/usr/libexec/nettune-call packages": [ "exec" ],
 				"/usr/sbin/nettune-status": [ "exec" ]
 			},
 			"ubus": {
@@ -19,7 +20,8 @@
 				"/etc/init.d/nettune stop": [ "exec" ],
 				"/etc/init.d/nettune enable": [ "exec" ],
 				"/etc/init.d/nettune disable": [ "exec" ],
-				"/usr/libexec/nettune-call update": [ "exec" ]
+				"/usr/libexec/nettune-call update": [ "exec" ],
+				"/usr/libexec/nettune-call install *": [ "exec" ]
 			},
 			"uci": [ "nettune" ]
 		}

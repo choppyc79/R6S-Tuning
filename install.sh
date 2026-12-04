@@ -8,11 +8,14 @@ INIT=/etc/init.d/nettune
 SRC="root/etc/config/nettune
 root/usr/share/nettune/lib.sh
 root/etc/init.d/nettune
+root/etc/hotplug.d/net/99-nettune
+root/etc/hotplug.d/iface/99-nettune
 root/usr/sbin/nettune-status
 root/usr/libexec/nettune-call
 root/lib/upgrade/keep.d/nettune
 htdocs/luci-static/resources/view/nettune/overview.js
 htdocs/luci-static/resources/view/nettune/tuning.js
+htdocs/luci-static/resources/view/nettune/software.js
 htdocs/luci-static/resources/view/nettune/advanced.js
 root/usr/share/luci/menu.d/luci-app-nettune.json
 root/usr/share/rpcd/acl.d/luci-app-nettune.json
@@ -70,7 +73,7 @@ for s in $SRC; do
 done
 
 if [ "$1" = remove ]; then
-	rm -f /etc/nettune.state /var/run/nettune.applied
+	rm -f /etc/nettune.state /var/run/nettune.applied /var/run/nettune.restored
 	[ -f "$KEEP" ] && sed -i '/nettune/d' "$KEEP"
 	logger -t nettune "removed${old:+ $old}"
 else
@@ -81,6 +84,10 @@ else
 		"$new") logger -t nettune "reinstalled $new" ;;
 		*)      logger -t nettune "updated $old -> $new" ;;
 	esac
+
+	# before 2.2.0: a list of RSS drivers, and saved sysctl values as sc_ variables
+	uci -q delete nettune.main.rss_drivers && uci commit nettune
+	[ -f /etc/nettune.state ] && sed -i "s/^sc_\(.*\)='\(.*\)'$/#sysctl net.core.\1 \2/" /etc/nettune.state
 
 	# take over from r6s-tune: same saved state and boot setting; re-applied if it was live
 	if [ -x "$OLDINIT" ]; then

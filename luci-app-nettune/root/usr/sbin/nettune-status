@@ -47,18 +47,19 @@ h Settings
 uci -q show nettune.main | sed 's/^nettune\.main\.//; /^nettune\.main=/d'
 
 h Kernel
-for f in rps_sock_flow_entries netdev_max_backlog netdev_budget; do
-	printf '%-22s %s\n' "$f" "$(r "/proc/sys/net/core/$f")"
+for f in x=net.core.rps_sock_flow_entries $NT_SYSCTL; do
+	printf '%-50s %s\n' "${f#*=}" "$(r "$(nt_sysctl "${f#*=}")")"
 done
 
 h Interfaces
 for dev in $(nt_ports); do
 	d=/sys/class/net/$dev
 	drv=$(readlink "$d/device/driver"); drv=${drv##*/}
-	printf '%s: %s %s, %s, %sMb/s, rx=%s tx=%s\n' "$dev" "$drv" \
+	nt_rss "$dev" && t=yes || t=no
+	printf '%s: %s %s, %s, %sMb/s, rx=%s tx=%s rss=%s\n' "$dev" "$drv" \
 		"$(r "/sys/module/$drv/version")" "$(r "$d/operstate")" "$(r "$d/speed")" \
 		"$(ls -d "$d"/queues/rx-* 2>/dev/null | wc -l)" \
-		"$(ls -d "$d"/queues/tx-* 2>/dev/null | wc -l)"
+		"$(ls -d "$d"/queues/tx-* 2>/dev/null | wc -l)" "$t"
 	for q in "$d"/queues/rx-*; do
 		printf '  %-6s rps=%-4s flow=%s\n' "${q##*/}" "$(r "$q/rps_cpus")" "$(r "$q/rps_flow_cnt")"
 	done
