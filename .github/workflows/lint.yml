@@ -22,6 +22,7 @@ jobs:
           sh -n install.sh
           sh -n luci-app-nettune/root/etc/init.d/nettune
           sh -n luci-app-nettune/root/etc/hotplug.d/net/99-nettune
+          sh -n luci-app-nettune/root/etc/hotplug.d/iface/99-nettune
           sh -n luci-app-nettune/root/usr/libexec/nettune-call
           sh -n luci-app-nettune/root/usr/sbin/nettune-status
           sh -n luci-app-nettune/root/usr/share/nettune/lib.sh

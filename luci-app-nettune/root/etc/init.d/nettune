@@ -10,6 +10,7 @@ USE_PROCD=1
 
 STATE=/etc/nettune.state
 LIVE=/var/run/nettune.applied
+OFF=/var/run/nettune.restored
 ETHTOOL=$(command -v ethtool)
 
 on() { [ -x "/etc/init.d/$1" ] && "/etc/init.d/$1" enabled && echo 1 || echo 0; }
@@ -181,9 +182,10 @@ start_service() {
 		svc packet_steering 0
 	}
 
-	# truncated, never removed: 99-nettune only re-applies while it exists
+	# truncated, never removed: the hotplug scripts go by whether it exists
 	irq_reset
 	: >"$LIVE"
+	rm -f "$OFF"
 
 	for dev in $(nt_ports); do
 		d=/sys/class/net/$dev
@@ -264,11 +266,19 @@ reload_service() {
 	start
 }
 
+# called by the iface hotplug script at the first ifup, and later by rc.d at S99: whichever
+# gets there first applies, the other only re-applies
+boot() {
+	procd_lock
+	if [ -f "$LIVE" ]; then reload; else start; fi
+}
+
 stop_service() {
 	local f dev v ps_uci ps_boot irq_uci irq_boot gov m_gov m_ps m_irq r=
 
 	irq_reset
 	rm -f "$LIVE"
+	: >"$OFF"
 	[ -f "$STATE" ] && . "$STATE"
 
 	# queues back to kernel defaults before packet steering re-applies its own

@@ -82,11 +82,13 @@ Restore only lasts past a reboot if start at boot is disabled as well.
 
 **Tuning** edits `/etc/config/nettune`. Save & Apply re-applies straight away while the tuning is applied; otherwise the settings are used at the next Apply or boot.
 
+At boot, with start at boot enabled, the tuning is applied as soon as the first network interface comes up (`/etc/hotplug.d/iface/99-nettune`) rather than when the rc.d queue reaches `S99nettune`, which on some builds is a minute or more later. Restore turns that off until the next boot.
+
 While the tuning is applied it is also re-applied whenever a network device appears (`/etc/hotplug.d/net/99-nettune`). That covers ports plugged in later, and platform hotplug scripts that reset the settings on those events: the rockchip target's `40-net-smp-affinity` re-sets the interrupt CPUs of the ports every time, for example when `pppoe-wan` or an `ifb` device is created after boot.
 
 **Advanced** has the updater and the output of `/usr/sbin/nettune-status`, which also works over SSH.
 
-Syslog (`logread -e nettune`) gets one line per port and one summary line on `start`, one `re-applied` line on Save & Apply or a hotplug re-apply, one line on `stop`, and one line when nettune is installed, updated or removed.
+Syslog (`logread -e nettune`) gets one line per port and one summary line on `start`, one `re-applied` line on Save & Apply, a hotplug re-apply or a boot that finds it already applied, one line on `stop`, and one line when nettune is installed, updated or removed.
 
 ## Updating
 
@@ -142,6 +144,7 @@ luci-app-nettune/
     advanced.js                             Advanced tab
   root/etc/config/nettune                   settings
   root/etc/init.d/nettune                   init script (procd, reloads on config change)
+  root/etc/hotplug.d/iface/99-nettune       applies at the first ifup after boot
   root/etc/hotplug.d/net/99-nettune         re-applies when a network device appears
   root/usr/sbin/nettune-status              text status
   root/usr/libexec/nettune-call             JSON backend: status, check, update

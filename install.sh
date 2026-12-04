@@ -9,6 +9,7 @@ SRC="root/etc/config/nettune
 root/usr/share/nettune/lib.sh
 root/etc/init.d/nettune
 root/etc/hotplug.d/net/99-nettune
+root/etc/hotplug.d/iface/99-nettune
 root/usr/sbin/nettune-status
 root/usr/libexec/nettune-call
 root/lib/upgrade/keep.d/nettune
@@ -71,7 +72,7 @@ for s in $SRC; do
 done
 
 if [ "$1" = remove ]; then
-	rm -f /etc/nettune.state /var/run/nettune.applied
+	rm -f /etc/nettune.state /var/run/nettune.applied /var/run/nettune.restored
 	[ -f "$KEEP" ] && sed -i '/nettune/d' "$KEEP"
 	logger -t nettune "removed${old:+ $old}"
 else
