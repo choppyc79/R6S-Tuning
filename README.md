@@ -31,7 +31,7 @@ Everything is chosen on the Tuning tab and stored in `/etc/config/nettune`. The 
 |---|---|---|
 | CPU governor | `performance` | Any governor the device offers, or leave it alone. |
 
-**Port features** (need the `ethtool` package; all default to "do not change")
+**Port features** (need the `ethtool` package, which the Software tab can install; all default to "do not change")
 
 | Setting | Meaning |
 |---|---|
@@ -86,6 +86,16 @@ At boot, with start at boot enabled, the tuning is applied as soon as the first 
 
 While the tuning is applied it is also re-applied whenever a network device appears (`/etc/hotplug.d/net/99-nettune`). That covers ports plugged in later, and platform hotplug scripts that reset the settings on those events: the rockchip target's `40-net-smp-affinity` re-sets the interrupt CPUs of the ports every time, for example when `pppoe-wan` or an `ifb` device is created after boot.
 
+**Software** lists the optional packages nettune can use and installs a missing one with the router's own package manager, `apk` on OpenWrt 25.12 and later or `opkg` before that:
+
+| Package | Used for |
+|---|---|
+| `irqbalance` | The Automatic and irqbalance choices for NIC interrupts. |
+| `ethtool` | The Port features tab. |
+| `luci-app-irqbalance` | A LuCI page for irqbalance's own settings. Optional. |
+
+Install refreshes the package lists first, so the router needs internet access. If the tuning is applied it is re-applied afterwards, so the new package is used straight away.
+
 **Advanced** has the updater and the output of `/usr/sbin/nettune-status`, which also works over SSH.
 
 Syslog (`logread -e nettune`) gets one line per port and one summary line on `start`, one `re-applied` line on Save & Apply, a hotplug re-apply or a boot that finds it already applied, one line on `stop`, and one line when nettune is installed, updated or removed.
@@ -96,7 +106,7 @@ On the Advanced tab, **Check for updates** compares the installed version with t
 
 Update downloads `install.sh` from `main`, syntax-checks it and runs it, then reloads the page. It replaces the scripts and LuCI files only. Your settings and the tuning in effect are not touched: press Re-apply afterwards to run the new script.
 
-Nothing contacts GitHub until you press one of those buttons.
+Nothing contacts GitHub until you press one of those buttons, and nothing contacts the package feeds until you press Install on the Software tab.
 
 ## Install on a running router
 
@@ -141,13 +151,14 @@ luci-app-nettune/
   htdocs/luci-static/resources/view/nettune/
     overview.js                             Overview tab
     tuning.js                               Tuning tab
+    software.js                             Software tab
     advanced.js                             Advanced tab
   root/etc/config/nettune                   settings
   root/etc/init.d/nettune                   init script (procd, reloads on config change)
   root/etc/hotplug.d/iface/99-nettune       applies at the first ifup after boot
   root/etc/hotplug.d/net/99-nettune         re-applies when a network device appears
   root/usr/sbin/nettune-status              text status
-  root/usr/libexec/nettune-call             JSON backend: status, check, update
+  root/usr/libexec/nettune-call             JSON backend: status, check, update, packages, install
   root/usr/share/nettune/lib.sh             shared shell functions: ports, CPUs, interrupts, sysctls
   root/usr/share/nettune/version            version, compared by the updater
   root/lib/upgrade/keep.d/nettune           keeps the saved state across sysupgrade

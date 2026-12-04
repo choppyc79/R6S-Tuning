@@ -15,6 +15,7 @@ root/usr/libexec/nettune-call
 root/lib/upgrade/keep.d/nettune
 htdocs/luci-static/resources/view/nettune/overview.js
 htdocs/luci-static/resources/view/nettune/tuning.js
+htdocs/luci-static/resources/view/nettune/software.js
 htdocs/luci-static/resources/view/nettune/advanced.js
 root/usr/share/luci/menu.d/luci-app-nettune.json
 root/usr/share/rpcd/acl.d/luci-app-nettune.json

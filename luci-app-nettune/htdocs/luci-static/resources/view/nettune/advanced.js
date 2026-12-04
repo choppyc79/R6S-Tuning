@@ -84,7 +84,7 @@ return view.extend({
 			// refresh the browser's cached copies of the views before reloading
 			const v = L.env.resource_version ? '?v=' + L.env.resource_version : '';
 
-			return Promise.all([ 'overview', 'tuning', 'advanced' ].map(n =>
+			return Promise.all([ 'overview', 'tuning', 'software', 'advanced' ].map(n =>
 				fetch('%s/view/nettune/%s.js%s'.format(L.env.base_url, n, v), { cache: 'reload' }).catch(() => null)
 			)).then(() => window.setTimeout(() => window.location.reload(), 1500));
 		}, this)).catch(fail.bind(null, _('Update failed')));

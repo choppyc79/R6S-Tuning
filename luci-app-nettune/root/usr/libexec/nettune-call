@@ -1,5 +1,5 @@
 #!/bin/sh
-# /usr/libexec/nettune-call status|check|update - JSON backend for luci-app-nettune
+# /usr/libexec/nettune-call status|check|update|packages|install PKG - JSON backend for luci-app-nettune
 
 . /usr/share/libubox/jshn.sh
 . /usr/share/nettune/lib.sh
@@ -8,6 +8,8 @@ URL=https://raw.githubusercontent.com/choppyc79/nettune/main
 VER=/usr/share/nettune/version
 INIT=/etc/init.d/nettune
 TMP=/tmp/nettune-install.sh
+# optional packages the Software tab offers
+PKGS="irqbalance ethtool luci-app-irqbalance"
 
 r() { cat "$1" 2>/dev/null; }
 yn() { "$@" >/dev/null 2>&1 && echo 1 || echo 0; }
@@ -129,12 +131,52 @@ update() {
 	rm -f "$TMP"
 }
 
+# package $1 is installed: its program is there, or the opkg or apk database lists it
+has() {
+	command -v "$1" || [ -f "/usr/lib/opkg/info/$1.control" ] || grep -qsx "P:$1" /lib/apk/db/installed
+} >/dev/null
+
+packages() {
+	local p
+
+	json_add_string manager "$([ -x /usr/bin/apk ] && echo apk || echo opkg)"
+	json_add_array packages
+	for p in $PKGS; do
+		json_add_object ""
+		json_add_string name "$p"
+		json_add_boolean installed "$(yn has "$p")"
+		json_close_object
+	done
+	json_close_array
+}
+
+# install optional package $1 with apk (OpenWrt 25.12 on) or opkg, under LuCI's package lock
+install() {
+	local p=$1 out
+
+	case " $PKGS " in *" $p "*) ;; *) json_add_string error "Not a nettune package: $p"; return ;; esac
+	if [ -x /usr/bin/apk ]; then set -- apk add "$p"; else set -- opkg install "$p"; fi
+
+	# refresh the package lists first: "apk update; apk add PKG" or "opkg update; opkg install PKG"
+	out=$({ flock 9; "$1" update; "$@"; } 9>/tmp/ipkg.lock 2>&1)
+	if has "$p"; then
+		json_add_boolean installed 1
+		logger -t nettune "installed package $p"
+		# so a new irqbalance or ethtool is put to use straight away
+		[ -f /var/run/nettune.applied ] && "$INIT" reload >/dev/null 2>&1
+	else
+		logger -t nettune "installing package $p failed"
+		json_add_string error "$(echo "$out" | tail -n 4)"
+	fi
+}
+
 cur=$(r "$VER")
 new=
 
 json_init
 case "$1" in
-	status|check|update) "$1" ;;
-	*) echo "usage: $0 status|check|update" >&2; exit 1 ;;
+	status|check|update|packages) "$1" ;;
+	install) install "$2" ;;
+	*) echo "usage: $0 status|check|update|packages|install PKG" >&2; exit 1 ;;
 esac
 json_dump

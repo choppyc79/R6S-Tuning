@@ -130,7 +130,7 @@ return view.extend({
 			_('Which CPUs take the interrupts of the network ports. Automatic runs irqbalance only when a port spreads its load in hardware.'));
 		o.value('auto', _('Automatic'));
 		o.value('pin', _('Pin to chosen CPUs'));
-		o.value('irqbalance', _('Let irqbalance decide') + (st.irqbalance == 'not installed' ? ' ' + _('(not installed)') : ''));
+		o.value('irqbalance', _('Let irqbalance decide') + (st.irqbalance == 'not installed' ? ' ' + _('(not installed, see the Software tab)') : ''));
 		o.value('off', _('irqbalance off, no pinning'));
 		o.value('keep', _('Do not change'));
 		o.default = 'auto';
@@ -166,7 +166,7 @@ return view.extend({
 		else {
 			o = s.taboption('nic', form.DummyValue, '_ethtool', _('Not available'));
 			o.cfgvalue = function() {
-				return _('Install the ethtool package to change EEE, flow control and GRO per port.');
+				return _('Install ethtool on the Software tab to change EEE, flow control and GRO per port.');
 			};
 		}
 
