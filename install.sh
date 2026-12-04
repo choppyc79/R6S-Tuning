@@ -8,6 +8,7 @@ INIT=/etc/init.d/nettune
 SRC="root/etc/config/nettune
 root/usr/share/nettune/lib.sh
 root/etc/init.d/nettune
+root/etc/hotplug.d/net/99-nettune
 root/usr/sbin/nettune-status
 root/usr/libexec/nettune-call
 root/lib/upgrade/keep.d/nettune
@@ -81,6 +82,10 @@ else
 		"$new") logger -t nettune "reinstalled $new" ;;
 		*)      logger -t nettune "updated $old -> $new" ;;
 	esac
+
+	# before 2.2.0: a list of RSS drivers, and saved sysctl values as sc_ variables
+	uci -q delete nettune.main.rss_drivers && uci commit nettune
+	[ -f /etc/nettune.state ] && sed -i "s/^sc_\(.*\)='\(.*\)'$/#sysctl net.core.\1 \2/" /etc/nettune.state
 
 	# take over from r6s-tune: same saved state and boot setting; re-applied if it was live
 	if [ -x "$OLDINIT" ]; then

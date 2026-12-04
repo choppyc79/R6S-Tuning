@@ -68,6 +68,17 @@ return view.extend({
 			return o;
 		};
 
+		// an optional kernel limit; the placeholder is the value in effect now
+		const limit = function(tab, name, title, descr) {
+			let o = s.taboption(tab, form.Value, name, title, descr + ' ' + _('Empty leaves it alone.'));
+
+			o.datatype = 'uinteger';
+			o.optional = true;
+			o.placeholder = (st.sysctl || {})[name];
+
+			return o;
+		};
+
 		m = new form.Map('nettune', 'nettune',
 			_('What Apply sets. Save & Apply re-applies straight away while the tuning is applied; otherwise the settings are used at the next Apply or boot.'));
 
@@ -76,6 +87,7 @@ return view.extend({
 		s.tab('irq', _('Interrupts'));
 		s.tab('cpu', _('CPU'));
 		s.tab('nic', _('Port features'));
+		s.tab('ct', _('Connections'));
 		s.tab('expert', _('Expert'));
 
 		/* packet steering */
@@ -83,12 +95,13 @@ return view.extend({
 		o = s.taboption('steer', form.DummyValue, '_ports', _('Detected ports'));
 		o.cfgvalue = function() {
 			return ports.length
-				? ports.map(p => '%s (%s, %d RX / %d TX)'.format(p.name, p.driver, p.rxq, p.txq)).join(' · ')
+				? ports.map(p => '%s (%s, %d RX / %d TX%s)'.format(p.name, p.driver, p.rxq, p.txq,
+					p.rss ? ', ' + _('hardware RSS') : '')).join(' · ')
 				: _('none');
 		};
 
 		o = s.taboption('steer', form.ListValue, 'steering', _('Receive steering (RPS/XPS)'),
-			_('Spreads packet processing over the chosen CPUs in software. Automatic does this on every port except those whose driver already spreads the load in hardware.'));
+			_('Spreads packet processing over the chosen CPUs in software. Automatic does this on every port except those that already spread the load in hardware (RSS): more than one RX queue, each with its own interrupt.'));
 		o.value('auto', _('Automatic'));
 		o.value('on', _('On for every port'));
 		o.value('off', _('Off'));
@@ -157,22 +170,30 @@ return view.extend({
 			};
 		}
 
+		/* connections */
+
+		limit('ct', 'ct_udp', _('UDP timeout'),
+			_('Seconds a UDP flow that has only been seen in one direction is remembered (net.netfilter.nf_conntrack_udp_timeout).'));
+
+		limit('ct', 'ct_udp_stream', _('UDP stream timeout'),
+			_('Seconds an idle UDP flow with traffic both ways, such as a game, call or VPN, is remembered (net.netfilter.nf_conntrack_udp_timeout_stream).'));
+
+		limit('ct', 'ct_tcp', _('TCP established timeout'),
+			_('Seconds an idle established TCP connection is remembered (net.netfilter.nf_conntrack_tcp_timeout_established).'));
+
+		limit('ct', 'ct_max', _('Connection table size'),
+			_('Most connections tracked at once; new ones are dropped when it is full (net.netfilter.nf_conntrack_max).'));
+
 		/* expert */
 
-		o = s.taboption('expert', form.DynamicList, 'rss_drivers', _('Hardware RSS drivers'),
-			_('Drivers that spread the load in hardware. Automatic steering skips a port only if its driver is listed here and it has more than one RX queue.'));
+		limit('expert', 'backlog', _('Backlog queue length'),
+			_('Packets a CPU may queue before dropping (net.core.netdev_max_backlog).'));
 
-		o = s.taboption('expert', form.Value, 'backlog', _('Backlog queue length'),
-			_('Packets a CPU may queue before dropping (net.core.netdev_max_backlog). Empty leaves it alone.'));
-		o.datatype = 'uinteger';
-		o.optional = true;
-		o.placeholder = st.backlog;
+		limit('expert', 'budget', _('Packets per poll round'),
+			_('Packets handled in one network poll round (net.core.netdev_budget).'));
 
-		o = s.taboption('expert', form.Value, 'budget', _('Packets per poll round'),
-			_('Packets handled in one network poll round (net.core.netdev_budget). Empty leaves it alone.'));
-		o.datatype = 'uinteger';
-		o.optional = true;
-		o.placeholder = st.budget;
+		limit('expert', 'budget_usecs', _('Poll round time limit'),
+			_('Microseconds one network poll round may run (net.core.netdev_budget_usecs).'));
 
 		return m.render();
 	}

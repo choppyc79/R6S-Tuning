@@ -41,7 +41,7 @@ ormask() {
 }
 
 status() {
-	local c d dev drv i irq fast flow rss
+	local c d dev drv f i irq fast flow
 
 	if [ ! -x /etc/init.d/irqbalance ]; then irq="not installed"
 	elif pidof irqbalance >/dev/null; then irq=running
@@ -51,7 +51,6 @@ status() {
 	[ "$(uci -q get 'firewall.@defaults[0].flow_offloading')" = 1 ] && flow=software
 	[ "$flow" = software ] && [ "$(uci -q get 'firewall.@defaults[0].flow_offloading_hw')" = 1 ] && flow=hardware
 	fast=" $(nt_fast | tr '\n' ' ')"
-	rss=" $(uci -q get nettune.main.rss_drivers || echo "$NT_RSS_DRIVERS") "
 
 	json_add_string version "$cur"
 	json_add_boolean applied "$(yn [ -f /var/run/nettune.applied ])"
@@ -62,8 +61,13 @@ status() {
 	json_add_string irqbalance "$irq"
 	json_add_string flow "$flow"
 	json_add_boolean ethtool "$(yn command -v ethtool)"
-	json_add_string backlog "$(r /proc/sys/net/core/netdev_max_backlog)"
-	json_add_string budget "$(r /proc/sys/net/core/netdev_budget)"
+
+	# current value of each kernel limit, by uci option
+	json_add_object sysctl
+	for f in $NT_SYSCTL; do
+		json_add_string "${f%%=*}" "$(r "$(nt_sysctl "${f#*=}")")"
+	done
+	json_close_object
 
 	json_add_array cpus
 	for c in $(nt_cpus); do
@@ -84,10 +88,7 @@ status() {
 		json_add_object ""
 		json_add_string name "$dev"
 		json_add_string driver "$drv"
-		# spreads the load in hardware: more than one RX queue on a listed driver
-		i=0
-		[ $# -gt 1 ] && [ "${rss#* "$drv" }" != "$rss" ] && i=1
-		json_add_boolean rss "$i"
+		json_add_boolean rss "$(yn nt_rss "$dev")"
 		json_add_string link "$(r "$d/operstate")"
 		json_add_string speed "$(r "$d/speed")"
 		json_add_int rxq $#

@@ -1,6 +1,6 @@
 # nettune
 
-Network tuning for OpenWrt routers, with LuCI pages under **Network → nettune**: CPU governor, packet steering (RPS/XPS/RFS), NIC interrupts and port features.
+Network tuning for OpenWrt routers, with LuCI pages under **Network → nettune**: CPU governor, packet steering (RPS/XPS/RFS), NIC interrupts, port features, connection tracking timeouts and kernel queue limits.
 
 It started as `r6s-tune` for the NanoPi R6S. From 2.0.0 nothing in it is specific to that board: ports, CPU count and available governors are detected, and what gets set is chosen in `/etc/config/nettune`.
 
@@ -12,7 +12,7 @@ Everything is chosen on the Tuning tab and stored in `/etc/config/nettune`. The 
 
 | Setting | Default | Meaning |
 |---|---|---|
-| Receive steering (RPS/XPS) | Automatic | Software steering on every physical Ethernet port, except ports whose driver spreads the load in hardware (RSS). Can be forced on for every port, or off. |
+| Receive steering (RPS/XPS) | Automatic | Software steering on every physical Ethernet port, except ports that spread the load in hardware (RSS). Can be forced on for every port, or off. |
 | Receive CPUs (RPS) | all CPUs | All CPUs, the fast cores only, or a list you tick. On an R6S, "fast cores only" is the `f0` mask. |
 | Transmit CPUs (XPS) | all CPUs | Same choices. The CPUs are spread over the port's TX queues, so it only matters on ports with more than one. |
 | RFS flows per queue | 128 | Receive Flow Steering table size; 0 turns it off. |
@@ -40,13 +40,26 @@ Everything is chosen on the Tuning tab and stored in `/etc/config/nettune`. The 
 | Flow control (pause frames) | On or off. Changing it re-negotiates the link. |
 | Receive offload (GRO) | On or off. |
 
-**Expert**
+**Connections** (all empty by default, which leaves the value alone)
 
-| Setting | Default | Meaning |
-|---|---|---|
-| Hardware RSS drivers | `r8125 igb igc ixgbe i40e ice atlantic` | A port counts as hardware RSS only if its driver is listed and it has more than one RX queue. |
-| Backlog queue length | unchanged | `net.core.netdev_max_backlog` |
-| Packets per poll round | unchanged | `net.core.netdev_budget` |
+| Setting | Meaning |
+|---|---|
+| UDP timeout | `net.netfilter.nf_conntrack_udp_timeout`: seconds a UDP flow seen in one direction only is remembered. |
+| UDP stream timeout | `net.netfilter.nf_conntrack_udp_timeout_stream`: seconds an idle two-way UDP flow (game, call, VPN) is remembered. |
+| TCP established timeout | `net.netfilter.nf_conntrack_tcp_timeout_established` |
+| Connection table size | `net.netfilter.nf_conntrack_max` |
+
+**Expert** (all empty by default)
+
+| Setting | Meaning |
+|---|---|
+| Backlog queue length | `net.core.netdev_max_backlog` |
+| Packets per poll round | `net.core.netdev_budget` |
+| Poll round time limit | `net.core.netdev_budget_usecs` |
+
+Each field shows the value in effect as its placeholder. Emptying one puts back the value from before nettune at the next Apply.
+
+A port counts as hardware RSS when it has more than one RX queue and at least one MSI interrupt vector per RX queue. That is detected per port, so there is no driver list to keep: an `r8169` port with its single queue gets software steering, a multi-queue `r8125` or `igc` port is left to its hardware.
 
 Fast cores are the CPUs within 10% of the best `cpu_capacity` (or top frequency where the kernel reports no capacity). On a router whose cores are all the same, that is every CPU.
 
@@ -69,9 +82,11 @@ Restore only lasts past a reboot if start at boot is disabled as well.
 
 **Tuning** edits `/etc/config/nettune`. Save & Apply re-applies straight away while the tuning is applied; otherwise the settings are used at the next Apply or boot.
 
+While the tuning is applied it is also re-applied whenever a network device appears (`/etc/hotplug.d/net/99-nettune`). That covers ports plugged in later, and platform hotplug scripts that reset the settings on those events: the rockchip target's `40-net-smp-affinity` re-sets the interrupt CPUs of the ports every time, for example when `pppoe-wan` or an `ifb` device is created after boot.
+
 **Advanced** has the updater and the output of `/usr/sbin/nettune-status`, which also works over SSH.
 
-Syslog (`logread -e nettune`) gets one line per port and one summary line on `start`, one line on `stop`, and one line when nettune is installed, updated or removed.
+Syslog (`logread -e nettune`) gets one line per port and one summary line on `start`, one `re-applied` line on Save & Apply or a hotplug re-apply, one line on `stop`, and one line when nettune is installed, updated or removed.
 
 ## Updating
 
@@ -127,9 +142,10 @@ luci-app-nettune/
     advanced.js                             Advanced tab
   root/etc/config/nettune                   settings
   root/etc/init.d/nettune                   init script (procd, reloads on config change)
+  root/etc/hotplug.d/net/99-nettune         re-applies when a network device appears
   root/usr/sbin/nettune-status              text status
   root/usr/libexec/nettune-call             JSON backend: status, check, update
-  root/usr/share/nettune/lib.sh             shared shell functions: ports, CPUs, interrupts
+  root/usr/share/nettune/lib.sh             shared shell functions: ports, CPUs, interrupts, sysctls
   root/usr/share/nettune/version            version, compared by the updater
   root/lib/upgrade/keep.d/nettune           keeps the saved state across sysupgrade
   root/usr/share/luci/menu.d/luci-app-nettune.json

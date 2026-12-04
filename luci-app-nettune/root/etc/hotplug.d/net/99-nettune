@@ -1,0 +1,6 @@
+#!/bin/sh
+# /etc/hotplug.d/net/99-nettune - re-apply when a network device appears: a new port needs its
+# settings, and scripts earlier in this directory can undo them on every one of these events
+# (rockchip's 40-net-smp-affinity re-sets the interrupt CPUs of the ports each time)
+
+[ "$ACTION" = add ] && [ -f /var/run/nettune.applied ] && /etc/init.d/nettune reload

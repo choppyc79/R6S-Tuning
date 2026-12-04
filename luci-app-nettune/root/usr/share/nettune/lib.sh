@@ -2,8 +2,17 @@
 # sourced by /etc/init.d/nettune, nettune-call and nettune-status
 
 NT_CPU=/sys/devices/system/cpu
-# drivers that spread the load in hardware, unless the config lists its own
-NT_RSS_DRIVERS="r8125 igb igc ixgbe i40e ice atlantic"
+# kernel limits and conntrack timeouts: uci option=sysctl key
+NT_SYSCTL="backlog=net.core.netdev_max_backlog
+budget=net.core.netdev_budget
+budget_usecs=net.core.netdev_budget_usecs
+ct_max=net.netfilter.nf_conntrack_max
+ct_udp=net.netfilter.nf_conntrack_udp_timeout
+ct_udp_stream=net.netfilter.nf_conntrack_udp_timeout_stream
+ct_tcp=net.netfilter.nf_conntrack_tcp_timeout_established"
+
+# sysctl key -> its file
+nt_sysctl() { echo "/proc/sys/$(echo "$1" | tr . /)"; }
 
 # physical Ethernet ports: have a driver and no DEVTYPE (wlan, dsa, bridge, vlan all set one)
 nt_ports() {
@@ -12,6 +21,13 @@ nt_ports() {
 		[ -e "$d/device/driver" ] || continue
 		grep -qs '^DEVTYPE=' "$d/uevent" || echo "${d##*/}"
 	done
+}
+
+# port $1 spreads its load in hardware (RSS): more than one RX queue, each with its own MSI vector
+nt_rss() {
+	local d=/sys/class/net/$1
+	set -- "$d"/queues/rx-*
+	[ $# -gt 1 ] && [ "$(ls "$d/device/msi_irqs" 2>/dev/null | wc -l)" -ge $# ]
 }
 
 # CPU numbers
