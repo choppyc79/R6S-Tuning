@@ -159,7 +159,7 @@ load_config() {
 start_service() {
 	local governor steering rps rps_cpus xps xps_cpus rfs_flows packet_steering
 	local irq irq_pin irq_pin_cpus eee pause gro nic_ports
-	local f d dev drv nq m i v rpsmask xpslist irqlist pinned ib rss=0 c=0 n=0 k=0
+	local f d dev drv nq ncpu hw m i v rpsmask xpslist irqlist pinned ib rss=0 c=0 n=0 k=0
 
 	# one run at a time: boot, LuCI and the hotplug script can all ask for one
 	procd_lock
@@ -168,6 +168,7 @@ start_service() {
 	rpsmask=$(nt_mask $(nt_pick "$rps" "$rps_cpus"))
 	xpslist=$(nt_pick "$xps" "$xps_cpus")
 	irqlist=$(nt_pick "$irq_pin" "$irq_pin_cpus")
+	set -- $(nt_cpus); ncpu=$#
 
 	[ "$governor" = keep ] || {
 		manage gov
@@ -192,18 +193,19 @@ start_service() {
 		drv=$(readlink "$d/device/driver"); drv=${drv##*/}
 		set -- "$d"/queues/rx-*; nq=$#
 
-		# auto: a port that spreads the load in hardware (RSS) is left to it,
-		# everything else gets RPS/XPS
-		m=$rpsmask
+		# auto: RPS stays off only where hardware RSS already has an RX queue per CPU;
+		# with fewer queues than CPUs (4 on an 8-core router) RPS spreads the rest
+		m=$rpsmask hw=
+		nt_rss "$dev" && hw=1 rss=1
 		case "$steering" in
 			off) m=0 ;;
-			auto) nt_rss "$dev" && m=0 rss=1 ;;
+			auto) [ -n "$hw" ] && [ "$nq" -ge "$ncpu" ] && m=0 ;;
 		esac
 
 		for f in "$d"/queues/rx-*/rps_cpus; do
 			[ -w "$f" ] && echo "$m" >"$f" 2>/dev/null
 		done
-		if [ "$m" = 0 ]; then xps_put "$d"; else xps_put "$d" $xpslist; fi
+		if [ "$steering" = off ]; then xps_put "$d"; else xps_put "$d" $xpslist; fi
 		for f in "$d"/queues/rx-*/rps_flow_cnt; do
 			[ -w "$f" ] || continue
 			if [ "$m" = 0 ]; then echo 0 >"$f"; else echo "$rfs_flows" >"$f" && c=$((c + rfs_flows)); fi
@@ -228,7 +230,7 @@ start_service() {
 			done ;;
 		esac
 
-		[ -n "$quiet" ] || logger -t nettune "$dev: $drv rxq=$nq rps=$m${pinned:+ irq=${pinned%,}}"
+		[ -n "$quiet" ] || logger -t nettune "$dev: $drv rxq=$nq${hw:+ rss} rps=$m${pinned:+ irq=${pinned%,}}"
 		n=$((n + 1))
 	done
 	echo "$c" >/proc/sys/net/core/rps_sock_flow_entries

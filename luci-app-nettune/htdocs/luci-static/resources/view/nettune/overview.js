@@ -123,7 +123,8 @@ return view.extend({
 					p.driver,
 					p.link == 'up' ? _('%s Mb/s').format(p.speed) : _('Down'),
 					'%d / %d'.format(p.rxq, p.txq),
-					rps.length ? _('Software (RPS)') : (p.rss ? _('Hardware (RSS)') : _('Off')),
+					rps.length ? (p.rss ? _('Hardware (RSS) + software (RPS)') : _('Software (RPS)'))
+						: (p.rss ? _('Hardware (RSS)') : _('Off')),
 					cpuText(rps, n),
 					p.txq > 1 ? cpuText(maskCpus(p.xps), n) : _('n/a (one queue)'),
 					cpuText(irqCpus(p), n)

@@ -101,7 +101,7 @@ return view.extend({
 		};
 
 		o = s.taboption('steer', form.ListValue, 'steering', _('Receive steering (RPS/XPS)'),
-			_('Spreads packet processing over the chosen CPUs in software. Automatic does this on every port except those that already spread the load in hardware (RSS): more than one RX queue, each with its own interrupt.'));
+			_('Spreads packet processing over the chosen CPUs in software. Automatic leaves it off only on ports whose hardware already spreads the load over every CPU (RSS with an RX queue per CPU). An RSS port with fewer queues than CPUs, such as 4 queues on an 8-core router, gets both.'));
 		o.value('auto', _('Automatic'));
 		o.value('on', _('On for every port'));
 		o.value('off', _('Off'));

@@ -12,7 +12,7 @@ Everything is chosen on the Tuning tab and stored in `/etc/config/nettune`. The 
 
 | Setting | Default | Meaning |
 |---|---|---|
-| Receive steering (RPS/XPS) | Automatic | Software steering on every physical Ethernet port, except ports that spread the load in hardware (RSS). Can be forced on for every port, or off. |
+| Receive steering (RPS/XPS) | Automatic | Software steering on every physical Ethernet port, except ports whose hardware RSS already has an RX queue per CPU. Can be forced on for every port, or off. |
 | Receive CPUs (RPS) | all CPUs | All CPUs, the fast cores only, or a list you tick. On an R6S, "fast cores only" is the `f0` mask. |
 | Transmit CPUs (XPS) | all CPUs | Same choices. The CPUs are spread over the port's TX queues, so it only matters on ports with more than one. |
 | RFS flows per queue | 128 | Receive Flow Steering table size; 0 turns it off. |
@@ -59,7 +59,9 @@ Everything is chosen on the Tuning tab and stored in `/etc/config/nettune`. The 
 
 Each field shows the value in effect as its placeholder. Emptying one puts back the value from before nettune at the next Apply.
 
-A port counts as hardware RSS when it has more than one RX queue and at least one MSI interrupt vector per RX queue. That is detected per port, so there is no driver list to keep: an `r8169` port with its single queue gets software steering, a multi-queue `r8125` or `igc` port is left to its hardware.
+A port counts as hardware RSS when it has more than one RX queue and at least one MSI interrupt vector per RX queue. That is detected per port, so there is no driver list to keep.
+
+Automatic steering leaves RPS off on such a port only when it has at least one RX queue per CPU, where the hardware already reaches every core. With fewer queues than CPUs, for example a 4-queue `r8125` port on the 8-core R6S, the port gets RPS and RFS as well, so the chosen receive CPUs still apply. XPS is set on every port unless steering is off.
 
 Fast cores are the CPUs within 10% of the best `cpu_capacity` (or top frequency where the kernel reports no capacity). On a router whose cores are all the same, that is every CPU.
 
