@@ -191,7 +191,9 @@ return view.extend({
 		return E([], [
 			E('h2', 'nettune'),
 			E('div', { 'class': 'cbi-map-descr' },
-				_('Apply sets what is chosen on the Tuning tab. Restore puts back what Apply changed; disable start at boot as well if it should stay that way after a reboot.')),
+				_('nettune tunes how this router handles network traffic: which CPU cores process packets and take the network ports\' interrupts, how fast the cores run, and a few port and connection settings.')),
+			E('div', { 'class': 'cbi-map-descr' },
+				_('Apply uses what is chosen on the Tuning tab. Restore puts back what Apply changed; disable start at boot as well if it should stay that way after a reboot.')),
 			E('div', { 'id': 'nettune' }, this.body(st))
 		]);
 	},
